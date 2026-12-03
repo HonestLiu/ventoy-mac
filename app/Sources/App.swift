@@ -20,7 +20,8 @@ struct VentoyApp: App {
                 RescanCommand()
             }
         }
-        .settings {
+
+        Settings {
             SettingsView()
         }
     }
