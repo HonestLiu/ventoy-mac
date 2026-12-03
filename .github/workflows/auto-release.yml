@@ -1,0 +1,97 @@
+name: auto-release
+
+# Fully automatic releases: every push to main that changes code bumps the
+# patch version (unless the current Makefile version has no tag yet), pushes
+# the bump, then calls release.yml to build, tag, and publish the DMG, zip,
+# and CLI tarball.
+#
+# Bot commits, appcast-only updates, and bump-release commits are ignored so
+# the release pipeline cannot trigger itself. Major/minor bumps still use the
+# manual bump-release workflow.
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "appcast.xml"
+      - "docs/**"
+      - "README.md"
+      - ".github/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: auto-release
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    # Skip bot pushes and explicit release commits. The `|| ''` keeps the
+    # expression safe when workflow_dispatch has no head_commit.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.actor != 'github-actions[bot]' &&
+       !contains(github.event.head_commit.message || '', '[skip release]') &&
+       !startsWith(github.event.head_commit.message || '', 'Release '))
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.bump.outputs.version }}
+      tag: ${{ steps.bump.outputs.tag }}
+      sha: ${{ steps.push.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Bump version
+        id: bump
+        run: |
+          set -euo pipefail
+          # Sync first: a queued run may start after another release bumped main,
+          # and the next version must be computed from the latest Makefile/tags.
+          branch="${GITHUB_REF_NAME}"
+          git fetch origin "${branch}"
+          git rebase "origin/${branch}"
+
+          current="$(sed -n 's/^V2D_VERSION := //p' Makefile)"
+          if git ls-remote --exit-code --tags origin "refs/tags/v${current}" >/dev/null 2>&1; then
+            version="$(scripts/bump-version.sh patch)"
+            echo "Bumped ${current} -> ${version}"
+          else
+            version="${current}"
+            echo "Makefile already bumped to ${version}; no tag exists yet."
+          fi
+          {
+            echo "version=${version}"
+            echo "tag=v${version}"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Commit and push
+        id: push
+        run: |
+          set -euo pipefail
+          version="${{ steps.bump.outputs.version }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git diff --quiet Makefile; then
+            git commit -am "Release ${version} [skip release]"
+          fi
+          branch="${GITHUB_REF_NAME}"
+          # GITHUB_TOKEN pushes do not trigger workflows, so this cannot loop.
+          # The tag is created by release.yml only after a successful build.
+          git push origin "HEAD:${branch}"
+          echo "sha=$(git rev-parse HEAD)" >> "${GITHUB_OUTPUT}"
+          echo "Pushed $(git rev-parse --short HEAD) to ${branch}"
+
+  release:
+    needs: bump
+    if: needs.bump.outputs.tag != ''
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.bump.outputs.tag }}
+      ref: ${{ needs.bump.outputs.sha }}
+    secrets: inherit

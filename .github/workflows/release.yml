@@ -5,7 +5,8 @@ name: release
 # run only when their secrets are present, so a fork without an Apple
 # Developer account still produces downloadable builds.
 #
-# Trigger by pushing a vX.Y.Z tag, or from the Actions tab with workflow_dispatch.
+# Trigger by pushing a vX.Y.Z tag, from the Actions tab with workflow_dispatch,
+# or automatically via auto-release.yml (workflow_call) after main is updated.
 
 on:
   push:
@@ -16,6 +17,37 @@ on:
         description: "Existing tag to build (e.g. v0.1.4). Empty = current ref, tagged as the Makefile version."
         required: false
         type: string
+      ref:
+        description: "Optional git ref to build. Defaults to the tag, or the current ref."
+        required: false
+        type: string
+  workflow_call:
+    inputs:
+      tag:
+        description: "Release tag to create after a successful build (for example v0.1.6)."
+        required: true
+        type: string
+      ref:
+        description: "Git ref to build. Defaults to the tag if omitted."
+        required: false
+        type: string
+    secrets:
+      APPLE_CERTIFICATE:
+        required: false
+      APPLE_CERTIFICATE_PASSWORD:
+        required: false
+      APPLE_API_KEY_P8_BASE64:
+        required: false
+      APPLE_API_KEY:
+        required: false
+      APPLE_API_ISSUER:
+        required: false
+      SPARKLE_PRIVATE_KEY:
+        required: false
+      RELEASE_APP_ID:
+        required: false
+      RELEASE_APP_PRIVATE_KEY:
+        required: false
 
 permissions:
   contents: write
@@ -31,7 +63,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ inputs.ref || inputs.tag || github.ref }}
 
       - name: Resolve version and release tag
         id: meta
