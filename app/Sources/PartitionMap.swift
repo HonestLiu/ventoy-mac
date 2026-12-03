@@ -1,17 +1,23 @@
 import SwiftUI
 
-enum InstallPhase {
+enum InstallPhase: Hashable {
     case idle, clearing, formatting, writingEFI, writingBoot, writingTable, syncing
 
+    private static let markers: [(String, InstallPhase)] = [
+        ("Clearing old partition data", .clearing),
+        ("Formatting partition 1", .formatting),
+        ("Writing EFI partition image", .writingEFI),
+        ("Writing boot image", .writingBoot),
+        ("Writing partition table", .writingTable),
+        ("Syncing", .syncing),
+    ]
+
+    /// Steps in the order the installer performs them.
+    static let steps: [InstallPhase] = [
+        .clearing, .formatting, .writingEFI, .writingBoot, .writingTable, .syncing,
+    ]
+
     static func parse(_ log: String, running: Bool) -> InstallPhase {
-        let markers: [(String, InstallPhase)] = [
-            ("Clearing old partition data", .clearing),
-            ("Formatting partition 1", .formatting),
-            ("Writing EFI partition image", .writingEFI),
-            ("Writing boot image", .writingBoot),
-            ("Writing partition table", .writingTable),
-            ("Syncing", .syncing),
-        ]
         var best: (Int, InstallPhase)? = nil
         for (marker, phase) in markers {
             if let r = log.range(of: marker, options: .backwards) {
@@ -34,6 +40,19 @@ enum InstallPhase {
         }
     }
 
+    /// Short label used by the progress checklist.
+    var title: String {
+        switch self {
+        case .clearing: return "Clear disk"
+        case .formatting: return "Format exFAT"
+        case .writingEFI: return "Write EFI files"
+        case .writingBoot: return "Write boot image"
+        case .writingTable: return "Write partition table"
+        case .syncing: return "Sync"
+        case .idle: return ""
+        }
+    }
+
     var activeRegion: String? {
         switch self {
         case .clearing, .writingTable, .syncing: return "all"
@@ -50,11 +69,16 @@ enum RegionKind {
 
     var fill: Color {
         switch self {
-        case .boot: return Color(nsColor: .systemOrange).opacity(0.5)
-        case .data: return Color(nsColor: .controlAccentColor)
+        case .boot: return Color(nsColor: .systemOrange).opacity(0.55)
+        case .data: return Color.accentColor
         case .efi: return Color(nsColor: .systemOrange)
-        case .reserved, .existing: return Color(nsColor: .quaternaryLabelColor)
+        case .reserved: return Color(nsColor: .quaternaryLabelColor).opacity(0.65)
+        case .existing: return Color(nsColor: .tertiaryLabelColor).opacity(0.55)
         }
+    }
+
+    var labelColor: Color {
+        self == .data ? .white : Color(nsColor: .secondaryLabelColor)
     }
 
     var hatched: Bool {
@@ -74,16 +98,21 @@ struct PartitionBar: View {
     let regions: [MapRegion]
     var activeID: String?
     var faded = false
+    var height: CGFloat = 26
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pulse = false
 
+    private let spacing: CGFloat = 2
+    private let inset: CGFloat = 2
+
     var body: some View {
         GeometryReader { geo in
-            let spacing: CGFloat = 1
             let fixed = regions.compactMap(\.fixedWidth).reduce(0, +)
             let flexTotal = regions.filter { $0.fixedWidth == nil }
                 .reduce(0.0) { $0 + Double($1.size) }
-            let avail = max(0, geo.size.width - fixed - spacing * CGFloat(max(0, regions.count - 1)))
+            let totalSpacing = spacing * CGFloat(max(0, regions.count - 1))
+            let avail = max(0, geo.size.width - inset * 2 - fixed - totalSpacing)
+
             HStack(spacing: spacing) {
                 ForEach(regions) { r in
                     let w = r.fixedWidth
@@ -92,12 +121,18 @@ struct PartitionBar: View {
                         .frame(width: w)
                 }
             }
-            .background(Color(nsColor: .separatorColor))
-            .clipShape(RoundedRectangle(cornerRadius: 5))
-            .overlay(RoundedRectangle(cornerRadius: 5)
-                .stroke(Color(nsColor: .separatorColor), lineWidth: 1))
+            .padding(inset)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.primary.opacity(0.05))
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+            )
         }
-        .frame(height: 20)
+        .frame(height: height)
         .onAppear {
             guard !reduceMotion else { return }
             withAnimation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true)) {
@@ -115,22 +150,32 @@ struct PartitionBar: View {
                     Hatch(color: Color(nsColor: .tertiaryLabelColor))
                 }
             }
+            .overlay { segmentLabel(r, width: width) }
             .overlay {
-                if r.kind == .existing, width > 70 {
-                    Text(r.label)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 6)
-                        .background(Capsule().fill(Color(nsColor: .windowBackgroundColor).opacity(0.9)))
-                        .lineLimit(1)
+                if active {
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.9), lineWidth: 2)
                 }
             }
-            .overlay {
-                Rectangle()
-                    .stroke(active ? Color(nsColor: .controlAccentColor) : .clear, lineWidth: 1.5)
-            }
+            .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
             .opacity(activeBrightness(active))
             .saturation(faded ? 0.6 : 1)
+    }
+
+    @ViewBuilder
+    private func segmentLabel(_ r: MapRegion, width: CGFloat) -> some View {
+        if width > 64 {
+            Text(r.label)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(r.kind.labelColor)
+                .lineLimit(1)
+                .padding(.horizontal, 4)
+                .background(
+                    Capsule().fill(r.kind == .data
+                                   ? Color.clear
+                                   : Color(nsColor: .windowBackgroundColor).opacity(0.82))
+                )
+        }
     }
 
     private func activeBrightness(_ active: Bool) -> Double {
@@ -154,19 +199,30 @@ struct Hatch: View {
     }
 }
 
-struct LegendItem: View {
+/// Legend chip used under partition bars.
+struct LegendChip: View {
     let kind: RegionKind
     let text: String
 
     var body: some View {
-        HStack(spacing: 4) {
-            RoundedRectangle(cornerRadius: 2)
+        HStack(spacing: 6) {
+            RoundedRectangle(cornerRadius: 2, style: .continuous)
                 .fill(kind.fill)
-                .overlay { if kind.hatched { Hatch(color: Color(nsColor: .tertiaryLabelColor)) } }
-                .frame(width: 9, height: 9)
+                .overlay {
+                    if kind.hatched {
+                        Hatch(color: Color(nsColor: .tertiaryLabelColor))
+                    }
+                }
+                .frame(width: 10, height: 10)
+                .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
+
             Text(text)
-                .font(.caption2)
+                .font(.caption)
                 .foregroundStyle(.secondary)
+                .lineLimit(1)
         }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(Capsule(style: .continuous).fill(Color.primary.opacity(0.05)))
     }
 }

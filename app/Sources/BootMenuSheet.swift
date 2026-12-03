@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import UniformTypeIdentifiers
 
 struct BootMenuValues: Equatable {
@@ -45,56 +46,141 @@ struct BootMenuSheet: View {
     private var changed: Bool { values != initial }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Boot Menu").font(.headline)
-            Text(disk.parts.first?.name ?? disk.mediaName).foregroundStyle(.secondary)
-            if let snapshot {
-                Form {
-                    Picker("Menu style", selection: $values.menuMode) {
-                        Text("List").tag("0")
-                        Text("Folders").tag("1")
-                        if values.menuMode != "0" && values.menuMode != "1" {
-                            Text("Current value (\(values.menuMode))").tag(values.menuMode)
-                        }
-                    }
-                    Toggle("Boot automatically", isOn: $values.automatic)
-                    if values.automatic {
-                        Stepper("Delay: \(values.delay) seconds", value: $values.delay, in: 0...Int.max)
-                    } else {
-                        Text("Wait for an image to be selected.").foregroundStyle(.secondary)
-                    }
-                    LabeledContent("Default image") {
-                        VStack(alignment: .trailing, spacing: 6) {
-                            Text(values.image.isEmpty ? "First image" : values.image).lineLimit(2)
-                                .textSelection(.enabled)
-                            HStack {
-                                if !values.image.isEmpty { Button("Use First Image") { values.image = "" } }
-                                Button("Choose…", action: chooseImage)
+        VStack(alignment: .leading, spacing: 0) {
+            SheetHeader(icon: "list.bullet.rectangle",
+                        title: "Boot Menu",
+                        subtitle: disk.parts.first?.name ?? disk.mediaName)
+                .padding(22)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if snapshot != nil {
+                        Card {
+                            VStack(spacing: 0) {
+                                OptionRow("Menu style",
+                                          help: "A flat list, or one folder per directory.") {
+                                    Picker("Menu style", selection: $values.menuMode) {
+                                        Text("List").tag("0")
+                                        Text("Folders").tag("1")
+                                        if values.menuMode != "0" && values.menuMode != "1" {
+                                            Text("Current (\(values.menuMode))").tag(values.menuMode)
+                                        }
+                                    }
+                                    .labelsHidden()
+                                    .pickerStyle(.segmented)
+                                    .frame(width: 150)
+                                }
+
+                                Divider()
+
+                                OptionRow("Boot automatically",
+                                          help: values.automatic
+                                          ? "Starts the default image after \(values.delay) seconds."
+                                          : "Waits for you to choose an image.") {
+                                    Toggle("Boot automatically", isOn: $values.automatic)
+                                        .labelsHidden()
+                                        .toggleStyle(.switch)
+                                }
+
+                                if values.automatic {
+                                    Divider()
+                                    OptionRow("Delay",
+                                              help: "Seconds before the default image starts.") {
+                                        Stepper(value: $values.delay, in: 0...3600) {
+                                            Text("\(values.delay) s")
+                                                .font(.callout.monospacedDigit())
+                                                .frame(minWidth: 44, alignment: .trailing)
+                                        }
+                                        .fixedSize()
+                                    }
+                                }
+
+                                Divider()
+
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text("Default image")
+                                        .font(.callout.weight(.medium))
+                                    HStack(spacing: 10) {
+                                        Image(systemName: "doc")
+                                            .foregroundStyle(.secondary)
+                                        Text(values.image.isEmpty
+                                             ? "First image in the menu"
+                                             : values.image)
+                                            .font(.callout)
+                                            .foregroundStyle(values.image.isEmpty ? .secondary : .primary)
+                                            .lineLimit(2)
+                                            .textSelection(.enabled)
+                                        Spacer(minLength: 8)
+                                        if !values.image.isEmpty {
+                                            Button("Clear") { values.image = "" }
+                                        }
+                                        Button("Choose…", action: chooseImage)
+                                    }
+                                    .padding(10)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .fill(Color.primary.opacity(0.04))
+                                    )
+                                }
+                                .padding(.vertical, 11)
                             }
                         }
+                        .disabled(busy)
+
+                        if snapshot?.configuration.hasModeOverrides == true {
+                            Callout(icon: "info.circle",
+                                    message: "This drive has firmware-specific settings that can override these global options.",
+                                    tint: .accentColor)
+                        }
+
+                        if let errorMessage {
+                            Callout(icon: "exclamationmark.triangle.fill",
+                                    message: errorMessage,
+                                    tint: .red)
+                        }
+                    } else if loading {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                                .controlSize(.small)
+                            Text("Reading configuration…")
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .padding(.vertical, 40)
+                    } else if let errorMessage {
+                        Callout(icon: "exclamationmark.triangle.fill",
+                                message: errorMessage,
+                                tint: .red)
                     }
                 }
-                .formStyle(.grouped)
-                .disabled(busy)
-                if snapshot.configuration.hasModeOverrides {
-                    Text("This drive also has firmware-specific settings, which can override these global settings.")
-                        .font(.callout).foregroundStyle(.secondary)
-                }
+                .padding(.horizontal, 22)
+                .padding(.bottom, 18)
             }
-            if let errorMessage { Text(errorMessage).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
-            HStack {
-                if busy { ProgressView().controlSize(.small) }
+            .frame(height: 400)
+
+            Divider()
+
+            HStack(spacing: 10) {
+                if busy {
+                    ProgressView()
+                        .controlSize(.small)
+                }
                 Spacer()
-                Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Cancel", role: .cancel) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
                     .disabled(saving)
                 Button("Save Changes", action: save)
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
                     .disabled(busy || snapshot == nil || !changed)
             }
+            .padding(.horizontal, 22)
+            .padding(.vertical, 14)
+            .background(.bar)
         }
-        .padding(20)
-        .frame(width: 500)
+        .frame(width: 540)
+        .background(Color(nsColor: .windowBackgroundColor))
         .interactiveDismissDisabled(changed || saving)
         .task { await load() }
     }

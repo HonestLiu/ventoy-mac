@@ -162,87 +162,139 @@ struct ReleaseSource: Equatable {
 struct SettingsView: View {
     @State private var source = ReleaseSource.current
 
-    var body: some View {
-        Form {
-            Section {
-                ForEach(ReleasePreset.all) { preset in
-                    presetRow(preset)
-                }
-            } header: {
-                Text("Download Source")
-            } footer: {
-                Text("Mirror copies are provided by university mirror sites (via MirrorZ). Version lookup still uses the release API; payloads download from the selected source.")
-            }
+    private let columns = [
+        GridItem(.flexible(), spacing: 10),
+        GridItem(.flexible(), spacing: 10),
+    ]
 
-            if source.isCustom {
-                Section {
-                    field(
-                        "Release API",
-                        text: $source.apiURL,
-                        prompt: ReleasePreset.githubAPI,
-                        error: source.apiURLError
-                    )
-                    field(
-                        "Package URL",
-                        text: $source.downloadURL,
-                        prompt: ReleasePreset.githubDownload,
-                        error: source.downloadURLError
-                    )
-                    Text("{tag} → v1.1.18   {version} → 1.1.18")
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 14) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(Color.accentColor.opacity(0.13))
+                    Image(systemName: "arrow.down.circle")
+                        .font(.system(size: 24, weight: .semibold))
+                        .foregroundStyle(Color.accentColor)
+                }
+                .frame(width: 48, height: 48)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Download Source")
+                        .font(.title3.weight(.semibold))
+                    Text("Where Ventoy downloads from. Version checks always use the release API.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+            .padding(22)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    LazyVGrid(columns: columns, spacing: 10) {
+                        ForEach(ReleasePreset.all) { preset in
+                            presetCard(preset)
+                        }
+                    }
+
+                    if source.isCustom {
+                        Card {
+                            VStack(alignment: .leading, spacing: 12) {
+                                Text("Custom URLs")
+                                    .font(.headline)
+                                field(
+                                    "Release API",
+                                    text: $source.apiURL,
+                                    prompt: ReleasePreset.githubAPI,
+                                    error: source.apiURLError
+                                )
+                                field(
+                                    "Package URL",
+                                    text: $source.downloadURL,
+                                    prompt: ReleasePreset.githubDownload,
+                                    error: source.downloadURLError
+                                )
+                                Text("{tag} → v1.1.18     {version} → 1.1.18")
+                                    .font(.caption2.monospaced())
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    } else {
+                        Card {
+                            VStack(alignment: .leading, spacing: 4) {
+                                SectionLabel(text: "Download URL")
+                                Text(source.downloadURL)
+                                    .font(.caption.monospaced())
+                                    .foregroundStyle(.secondary)
+                                    .textSelection(.enabled)
+                                    .lineLimit(2)
+                            }
+                        }
+                    }
+
+                    Text("Mirror copies are provided by university mirror sites (via MirrorZ). Version lookup still uses the release API; payloads download from the selected source.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                } header: {
-                    Text("Custom URLs")
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-            } else {
-                Section("Using") {
-                    LabeledContent {
-                        Text(source.downloadURL)
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.secondary)
-                            .textSelection(.enabled)
-                            .lineLimit(2)
-                    } label: {
-                        Text("Download URL")
-                    }
-                }
+                .padding(.horizontal, 22)
+                .padding(.bottom, 22)
             }
         }
-        .formStyle(.grouped)
-        .frame(width: 560, height: 480)
+        .frame(width: 620, height: 570)
+        .background(Color(nsColor: .windowBackgroundColor))
         .onAppear { source = ReleaseSource.current }
         .onChange(of: source) { _, newValue in
             newValue.save()
         }
     }
 
-    private func presetRow(_ preset: ReleasePreset) -> some View {
+    private func presetCard(_ preset: ReleasePreset) -> some View {
         let selected = source.presetID == preset.id
         return Button {
             source = ReleaseSource.select(preset)
         } label: {
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(selected ? Color.accentColor : .secondary)
-                    .imageScale(.large)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(selected
+                                     ? Color.accentColor
+                                     : Color(nsColor: .tertiaryLabelColor))
 
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 1) {
                     Text(preset.name)
-                        .font(.body.weight(selected ? .semibold : .regular))
+                        .font(.callout.weight(selected ? .semibold : .regular))
                         .foregroundStyle(.primary)
                     Text(preset.detail)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
 
-                Spacer()
+                Spacer(minLength: 4)
 
                 if preset.id == "custom" {
                     Image(systemName: "slider.horizontal.3")
+                        .font(.caption)
                         .foregroundStyle(.secondary)
                 }
             }
-            .padding(.vertical, 4)
+            .padding(11)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(selected
+                          ? Color.accentColor.opacity(0.10)
+                          : Color(nsColor: .controlBackgroundColor))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(selected
+                                  ? Color.accentColor.opacity(0.55)
+                                  : Color.primary.opacity(0.07),
+                                  lineWidth: selected ? 1.5 : 1)
+            )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -256,7 +308,7 @@ struct SettingsView: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(label)
-                .font(.caption)
+                .font(.caption.weight(.medium))
                 .foregroundStyle(.secondary)
             TextField(label, text: text, prompt: Text(prompt))
                 .textFieldStyle(.roundedBorder)

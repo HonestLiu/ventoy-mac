@@ -74,6 +74,13 @@ $(SPARKLE_FW):
 
 ICON := $(BUILD)/AppIcon.icns
 
+# Optional SDK override for the SwiftUI build. Some Command Line Tools installs
+# ship an SDK that declares @State as a macro but omit the SwiftUIMacros plugin;
+# pointing at an older SDK works around that. Full Xcode ignores this by default.
+#   make app APP_SDK=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk
+APP_SDK ?=
+APP_SDK_FLAGS := $(if $(APP_SDK),-sdk $(APP_SDK),)
+
 $(ICON): app/icon.swift
 	rm -rf $(BUILD)/AppIcon.iconset
 	mkdir -p $(BUILD)/AppIcon.iconset
@@ -83,10 +90,10 @@ $(ICON): app/icon.swift
 app: $(BIN) sign $(SWIFT_SRCS) app/Info.plist $(ICON) $(SPARKLE_FW)
 	rm -rf $(APP)
 	mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources $(APP)/Contents/Frameworks
-	swiftc -O -parse-as-library -target arm64-apple-macos14.0 -F $(SPARKLE_DIR) \
+	swiftc -O -parse-as-library $(APP_SDK_FLAGS) -target arm64-apple-macos14.0 -F $(SPARKLE_DIR) \
 	    -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
 	    $(SWIFT_SRCS) -o $(BUILD)/gui-arm64
-	swiftc -O -parse-as-library -target x86_64-apple-macos14.0 -F $(SPARKLE_DIR) \
+	swiftc -O -parse-as-library $(APP_SDK_FLAGS) -target x86_64-apple-macos14.0 -F $(SPARKLE_DIR) \
 	    -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
 	    $(SWIFT_SRCS) -o $(BUILD)/gui-x86_64
 	lipo -create -output $(APP)/Contents/MacOS/Ventoy2Disk $(BUILD)/gui-arm64 $(BUILD)/gui-x86_64

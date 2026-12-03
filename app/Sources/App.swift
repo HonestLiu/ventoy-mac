@@ -11,7 +11,7 @@ struct VentoyApp: App {
         WindowGroup("Ventoy2Disk") {
             ContentView()
         }
-        .defaultSize(width: 760, height: 480)
+        .defaultSize(width: 900, height: 600)
         .commands {
             CommandGroup(after: .appInfo) {
                 CheckForUpdatesView(updater: updaterController.updater)
@@ -63,17 +63,14 @@ struct ContentView: View {
         NavigationSplitView(columnVisibility: .constant(.all)) {
             sidebar
         } detail: {
-            if let d = selected {
-                DiskDetailView(disk: d, latest: latest)
-            } else {
-                emptyState
-            }
+            detail
         }
         .navigationTitle(selected?.mediaName ?? "Ventoy2Disk")
-        .navigationSubtitle(selected.map { subtitle(for: $0) } ?? "")
+        .toolbar(removing: .title)
         .toolbar { toolbarContent }
         .focusedSceneValue(\.refreshDisks, refresh)
-        .frame(minWidth: 700, minHeight: 420)
+        .frame(minWidth: 880, minHeight: 560)
+        .background(Color(nsColor: .windowBackgroundColor))
         .onAppear {
             refresh()
             Task { latest = await DiskLister.latestReleaseTag() }
@@ -100,38 +97,74 @@ struct ContentView: View {
         }
     }
 
+    @ViewBuilder
+    private var detail: some View {
+        if let d = selected {
+            DiskDetailView(disk: d,
+                           latest: latest,
+                           busy: runner.running,
+                           onInstall: { showInstallSheet = true },
+                           onUpdate: {
+                               actionTitle = "Update"
+                               runUpdate(d)
+                               showProgress = true
+                           },
+                           onBootMenu: { bootMenuDisk = d })
+        } else {
+            emptyState
+        }
+    }
+
     private var sidebar: some View {
         List(selection: $selectedID) {
-            Section("External") {
+            Section {
                 if disks.isEmpty {
-                    Text("No disks")
-                        .foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        Image(systemName: "externaldrive")
+                        Text("No drives found")
+                    }
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 6)
                 } else {
                     ForEach(disks) { d in
-                        Label {
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(d.mediaName)
-                                    .lineLimit(1)
-                                Text(d.sizeString)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        } icon: {
-                            Image(systemName: "externaldrive")
-                        }
-                        .tag(d.id)
+                        SidebarDiskRow(disk: d)
+                            .tag(d.id)
                     }
                 }
+            } header: {
+                Text("External Drives")
             }
         }
         .listStyle(.sidebar)
-        .navigationSplitViewColumnWidth(min: 170, ideal: 200)
+        .navigationSplitViewColumnWidth(min: 200, ideal: 224, max: 280)
+        .safeAreaInset(edge: .bottom, spacing: 0) { sidebarFooter }
         .toolbar(removing: .sidebarToggle)
+    }
+
+    private var sidebarFooter: some View {
+        VStack(spacing: 0) {
+            Divider()
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(disks.isEmpty ? Color(nsColor: .tertiaryLabelColor) : Color.green)
+                    .frame(width: 6, height: 6)
+                Text(disks.isEmpty
+                     ? "No drives connected"
+                     : "\(disks.count) drive\(disks.count == 1 ? "" : "s") connected")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+        }
+        .background(.bar)
     }
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        ToolbarItemGroup(placement: .primaryAction) {
+        ToolbarItem(placement: .primaryAction) {
             Button {
                 refresh()
             } label: {
@@ -139,57 +172,46 @@ struct ContentView: View {
             }
             .disabled(runner.running)
             .help("Rescan external disks (⌘R)")
-
-            Button {
-                bootMenuDisk = selected
-            } label: {
-                Label("Boot Menu…", systemImage: "list.bullet")
-            }
-            .disabled(runner.running || selected?.ventoyInstalled != true)
-            .help("Configure the boot menu on the selected drive")
-
-            Button {
-                guard let d = selected else { return }
-                actionTitle = "Update"
-                runUpdate(d)
-                showProgress = true
-            } label: {
-                Label("Update", systemImage: "arrow.triangle.2.circlepath")
-            }
-            .disabled(runner.running || selected?.ventoyInstalled != true)
-            .help("Update the boot files in place. Files on the data partition are untouched.")
-
-            Button {
-                showInstallSheet = true
-            } label: {
-                Label("Install Ventoy…", systemImage: "externaldrive.badge.plus")
-            }
-            .disabled(runner.running || selected == nil)
-            .help("Erase the selected disk and install Ventoy")
         }
     }
 
     private var emptyState: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "externaldrive.badge.questionmark")
-                .font(.system(size: 44))
-                .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(.secondary)
-            Text("No External Disks")
-                .font(.title3.weight(.medium))
-            Text("Insert a USB drive, then rescan.")
-                .foregroundStyle(.secondary)
-            Button("Rescan") { refresh() }
+        VStack(spacing: 18) {
+            ZStack {
+                Circle()
+                    .fill(
+                        LinearGradient(colors: [Color.accentColor.opacity(0.18),
+                                                Color.accentColor.opacity(0.04)],
+                                       startPoint: .topLeading,
+                                       endPoint: .bottomTrailing)
+                    )
+                    .frame(width: 124, height: 124)
+                Image(systemName: "externaldrive.badge.plus")
+                    .font(.system(size: 48, weight: .regular))
+                    .symbolRenderingMode(.hierarchical)
+                    .foregroundStyle(Color.accentColor)
+            }
+
+            VStack(spacing: 5) {
+                Text("No external drives")
+                    .font(.title2.weight(.semibold))
+                Text("Connect a USB drive to turn it into a multi-boot installer.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+
+            Button {
+                refresh()
+            } label: {
+                Label("Rescan", systemImage: "arrow.clockwise")
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .disabled(runner.running)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private func subtitle(for d: DiskInfo) -> String {
-        var parts = [d.sizeString, schemeName(d.scheme)]
-        if d.ventoyInstalled {
-            parts.append("Ventoy \(d.ventoyVersion ?? "installed")")
-        }
-        return parts.joined(separator: " · ")
+        .padding(30)
     }
 
     private func refresh() {
@@ -234,81 +256,298 @@ func schemeName(_ scheme: String?) -> String {
     }
 }
 
+private struct SidebarDiskRow: View {
+    let disk: DiskInfo
+
+    var body: some View {
+        HStack(spacing: 10) {
+            DriveGlyph(size: 30,
+                       tint: disk.ventoyInstalled
+                       ? Color.accentColor
+                       : Color(nsColor: .secondaryLabelColor))
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(disk.mediaName)
+                    .font(.callout.weight(.medium))
+                    .lineLimit(1)
+                Text(disk.sizeString)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer(minLength: 4)
+
+            if disk.ventoyInstalled {
+                Image(systemName: "checkmark.seal.fill")
+                    .font(.caption)
+                    .foregroundStyle(.green)
+                    .help("Ventoy installed")
+            }
+        }
+        .padding(.vertical, 3)
+        .contentShape(Rectangle())
+    }
+}
+
 struct DiskDetailView: View {
     let disk: DiskInfo
     let latest: String?
+    let busy: Bool
+    let onInstall: () -> Void
+    let onUpdate: () -> Void
+    let onBootMenu: () -> Void
+
+    private var updateAvailable: Bool {
+        guard disk.ventoyInstalled,
+              let installed = disk.ventoyVersion,
+              let latest = self.latest,
+              !installed.isEmpty else { return false }
+        return installed != latest
+    }
 
     var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                hero
+                layoutCard
+                detailsCard
+                nextStepCard
+                Spacer(minLength: 0)
+            }
+            .padding(AppTheme.pagePadding)
+            .frame(maxWidth: 920, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    private var hero: some View {
         VStack(alignment: .leading, spacing: 18) {
-            HStack(spacing: 14) {
-                Image(systemName: "externaldrive")
-                    .font(.system(size: 40))
-                    .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(.secondary)
-                VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .top, spacing: 18) {
+                DriveGlyph(size: 64)
+
+                VStack(alignment: .leading, spacing: 6) {
                     Text(disk.mediaName)
-                        .font(.title2.weight(.semibold))
-                    Text("External · \(schemeName(disk.scheme))")
+                        .font(.system(size: 26, weight: .bold, design: .rounded))
+                        .lineLimit(1)
+
+                    HStack(spacing: 8) {
+                        statusPill
+                        if updateAvailable {
+                            StatusPill(text: "Update available",
+                                       icon: "arrow.down.circle.fill",
+                                       tint: .orange)
+                        }
+                    }
+
+                    Text("\(disk.sizeString) · \(schemeName(disk.scheme))")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
+
+                Spacer(minLength: 0)
             }
 
-            VStack(alignment: .leading, spacing: 6) {
-                PartitionBar(regions: nowRegions)
-                    .help(disk.ventoyInstalled
-                          ? "Current layout: this disk carries Ventoy. Small regions are drawn wider than scale."
-                          : "Current layout — installing Ventoy erases everything here.")
-                HStack(spacing: 12) {
-                    ForEach(nowLegend, id: \.text) { item in
-                        LegendItem(kind: item.kind, text: item.text)
-                    }
+            HStack(spacing: 12) {
+                Text(disk.ventoyInstalled
+                     ? "Ready for ISO files."
+                     : "Not set up for Ventoy yet.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                heroActions
+            }
+        }
+        .padding(22)
+        .background(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(
+                    LinearGradient(colors: [Color.accentColor.opacity(0.20),
+                                            Color.accentColor.opacity(0.04)],
+                                   startPoint: .topLeading,
+                                   endPoint: .bottomTrailing)
+                )
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(Color.accentColor.opacity(0.18), lineWidth: 1)
+        )
+    }
+
+    @ViewBuilder
+    private var statusPill: some View {
+        if disk.ventoyInstalled {
+            StatusPill(text: "Ventoy \(disk.ventoyVersion ?? "installed")",
+                       icon: "checkmark.seal.fill",
+                       tint: .green)
+        } else {
+            StatusPill(text: "Not installed",
+                       icon: "circle.dashed",
+                       tint: Color(nsColor: .secondaryLabelColor))
+        }
+    }
+
+    @ViewBuilder
+    private var heroActions: some View {
+        if disk.ventoyInstalled {
+            HStack(spacing: 8) {
+                Button(action: onBootMenu) {
+                    Label("Boot Menu…", systemImage: "list.bullet.rectangle")
+                }
+                .disabled(busy)
+                .help("Configure the boot menu on this drive")
+
+                Button(action: onUpdate) {
+                    Label("Update", systemImage: "arrow.triangle.2.circlepath")
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(busy)
+                .help("Update the boot files in place. Files on the data partition are untouched.")
+
+                Menu {
+                    Button("Reinstall Ventoy…", role: .destructive, action: onInstall)
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .imageScale(.large)
+                }
+                .menuStyle(.button)
+                .buttonStyle(.borderless)
+                .fixedSize()
+                .disabled(busy)
+                .help("More actions")
+
+            }
+        } else {
+            Button(action: onInstall) {
+                Label("Install Ventoy…", systemImage: "externaldrive.badge.plus")
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .disabled(busy)
+            .help("Erase the selected disk and install Ventoy")
+        }
+    }
+
+    private var layoutCard: some View {
+        Card {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Label("Partition layout", systemImage: "square.split.2x1")
+                        .font(.headline)
                     Spacer()
                     Text("\(disk.sectorCount.formatted()) sectors")
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
-            }
 
-            Divider()
+                PartitionBar(regions: nowRegions, height: 30)
+                    .help(disk.ventoyInstalled
+                          ? "Current layout: this disk carries Ventoy. Small regions are drawn wider than scale."
+                          : "Current layout — installing Ventoy erases everything here.")
 
-            Grid(alignment: .topLeading, horizontalSpacing: 40, verticalSpacing: 16) {
-                GridRow {
-                    infoCell("Device node", disk.devPath, mono: true)
-                    infoCell("Capacity", disk.sizeString)
-                    infoCell("Partition map", schemeName(disk.scheme))
-                }
-                GridRow {
-                    infoCell("Ventoy",
-                             disk.ventoyInstalled
-                             ? (disk.ventoyVersion ?? "Installed")
-                             : "Not installed")
-                    infoCell("Latest release", latest ?? "…")
-                    Color.clear
-                        .gridCellUnsizedAxes([.horizontal, .vertical])
+                HStack(spacing: 8) {
+                    ForEach(nowLegend, id: \.text) { item in
+                        LegendChip(kind: item.kind, text: item.text)
+                    }
+                    Spacer(minLength: 0)
                 }
             }
-
-            if !disk.ventoyInstalled {
-                Text("Install Ventoy to boot ISO files from this drive.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-
-            Spacer()
         }
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    private func infoCell(_ title: String, _ value: String, mono: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Text(value)
-                .font(mono ? .body.monospaced() : .body)
+    private var detailsCard: some View {
+        Card {
+            HStack(alignment: .top, spacing: 24) {
+                detailColumn(title: "Drive", rows: [
+                    DetailItem(icon: "number", label: "Device", value: disk.devPath, mono: true),
+                    DetailItem(icon: "internaldrive", label: "Capacity", value: disk.sizeString),
+                    DetailItem(icon: "square.split.2x1",
+                               label: "Partition map",
+                               value: schemeName(disk.scheme)),
+                ])
+
+                Divider()
+                    .frame(height: 132)
+
+                detailColumn(title: "Ventoy", rows: ventoyRows)
+            }
         }
+    }
+
+    private var ventoyRows: [DetailItem] {
+        var rows = [
+            DetailItem(icon: "checkmark.seal",
+                       label: "Version",
+                       value: disk.ventoyInstalled
+                       ? (disk.ventoyVersion ?? "Installed")
+                       : "Not installed"),
+            DetailItem(icon: "arrow.down.circle",
+                       label: "Latest release",
+                       value: latest ?? "Checking…"),
+        ]
+        if disk.ventoyInstalled {
+            rows.append(DetailItem(icon: "externaldrive",
+                                   label: "Data volume",
+                                   value: disk.parts.first?.name ?? "—"))
+        } else {
+            rows.append(DetailItem(icon: "square.stack",
+                                   label: "Partitions",
+                                   value: "\(disk.parts.count)"))
+        }
+        return rows
+    }
+
+    @ViewBuilder
+    private var nextStepCard: some View {
+        if disk.ventoyInstalled {
+            Callout(
+                icon: "doc.on.clipboard",
+                title: "Copy ISO files to get started",
+                message: "Drag .iso, .wim or .img files onto “\(disk.parts.first?.name ?? "the data volume")”. \(disk.mediaName) lists them in its boot menu.",
+                tint: .accentColor
+            )
+        } else {
+            Callout(
+                icon: "sparkles",
+                title: "One drive, many installers",
+                message: "Ventoy adds a small boot partition without giving up the rest of the drive. Install once, then copy image files and update in place.",
+                tint: .accentColor
+            )
+        }
+    }
+
+    private func detailColumn(title: String, rows: [DetailItem]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel(text: title)
+            ForEach(rows) { item in
+                HStack(alignment: .top, spacing: 9) {
+                    Image(systemName: item.icon)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 16, height: 18)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(item.label)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Text(item.value)
+                            .font(item.mono ? .callout.monospaced() : .callout.weight(.medium))
+                            .textSelection(.enabled)
+                            .lineLimit(1)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private struct DetailItem: Identifiable {
+        let id = UUID()
+        let icon: String
+        let label: String
+        let value: String
+        var mono = false
     }
 
     private var nowRegions: [MapRegion] {
