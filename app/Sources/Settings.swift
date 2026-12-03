@@ -1,43 +1,133 @@
 import Foundation
 import SwiftUI
 
+/// A named download source for Ventoy release payloads.
+struct ReleasePreset: Identifiable, Equatable {
+    let id: String
+    let name: String
+    let detail: String
+    let apiURL: String
+    let downloadURL: String
+
+    static let githubAPI = "https://api.github.com/repos/ventoy/Ventoy/releases/latest"
+    static let githubDownload =
+        "https://github.com/ventoy/Ventoy/releases/download/{tag}/ventoy-{version}-linux.tar.gz"
+
+    private static func mirror(_ host: String) -> String {
+        "https://\(host)/github-release/ventoy/Ventoy/LatestRelease/ventoy-{version}-linux.tar.gz"
+    }
+
+    static let all: [ReleasePreset] = [
+        ReleasePreset(
+            id: "github",
+            name: "GitHub",
+            detail: "Official release",
+            apiURL: githubAPI,
+            downloadURL: githubDownload
+        ),
+        ReleasePreset(
+            id: "bfsu",
+            name: "BFSU",
+            detail: "北京外国语大学",
+            apiURL: githubAPI,
+            downloadURL: mirror("mirrors.bfsu.edu.cn")
+        ),
+        ReleasePreset(
+            id: "hernet",
+            name: "HERNET",
+            detail: "河南教育和科研计算机网",
+            apiURL: githubAPI,
+            downloadURL: mirror("mirrors.ha.edu.cn")
+        ),
+        ReleasePreset(
+            id: "lzu",
+            name: "LZU",
+            detail: "兰州大学",
+            apiURL: githubAPI,
+            downloadURL: mirror("mirrors.lzu.edu.cn")
+        ),
+        ReleasePreset(
+            id: "nju",
+            name: "NJU",
+            detail: "南京大学",
+            apiURL: githubAPI,
+            downloadURL: mirror("mirror.nju.edu.cn")
+        ),
+        ReleasePreset(
+            id: "nyist",
+            name: "NYIST",
+            detail: "南阳理工学院",
+            apiURL: githubAPI,
+            downloadURL: mirror("mirror.nyist.edu.cn")
+        ),
+        ReleasePreset(
+            id: "tuna",
+            name: "TUNA",
+            detail: "清华大学",
+            apiURL: githubAPI,
+            downloadURL: mirror("mirrors.tuna.tsinghua.edu.cn")
+        ),
+        ReleasePreset(
+            id: "custom",
+            name: "Custom",
+            detail: "Enter your own URLs",
+            apiURL: githubAPI,
+            downloadURL: githubDownload
+        ),
+    ]
+
+    static let `default` = all[0]
+
+    static func preset(id: String) -> ReleasePreset {
+        all.first { $0.id == id } ?? .default
+    }
+}
+
 /// Where Ventoy release payloads and version info are fetched from.
-/// Defaults to the official GitHub endpoints; users on restricted networks
-/// can point both at a mirror in Settings.
 struct ReleaseSource: Equatable {
+    var presetID: String
     var apiURL: String
     var downloadURL: String
 
-    static let `default` = ReleaseSource(
-        apiURL: "https://api.github.com/repos/ventoy/Ventoy/releases/latest",
-        downloadURL: "https://github.com/ventoy/Ventoy/releases/download/{tag}/ventoy-{version}-linux.tar.gz"
-    )
-
+    private static let presetKey = "ReleaseSourcePreset"
     private static let apiURLKey = "ReleaseAPIURL"
     private static let downloadURLKey = "ReleaseDownloadURL"
 
     static var current: ReleaseSource {
         let defaults = UserDefaults.standard
-        return ReleaseSource(
-            apiURL: defaults.string(forKey: apiURLKey) ?? `default`.apiURL,
-            downloadURL: defaults.string(forKey: downloadURLKey) ?? `default`.downloadURL
-        )
+        let id = defaults.string(forKey: presetKey) ?? ReleasePreset.default.id
+        let preset = ReleasePreset.preset(id: id)
+        // Custom keeps the stored URLs; named presets always follow the table
+        // so upstream mirror path changes take effect without a data migration.
+        if preset.id == "custom" {
+            return ReleaseSource(
+                presetID: "custom",
+                apiURL: defaults.string(forKey: apiURLKey) ?? preset.apiURL,
+                downloadURL: defaults.string(forKey: downloadURLKey) ?? preset.downloadURL
+            )
+        }
+        return ReleaseSource(presetID: preset.id, apiURL: preset.apiURL, downloadURL: preset.downloadURL)
     }
+
+    static func select(_ preset: ReleasePreset) -> ReleaseSource {
+        ReleaseSource(presetID: preset.id, apiURL: preset.apiURL, downloadURL: preset.downloadURL)
+    }
+
+    var isCustom: Bool { presetID == "custom" }
+
+    var preset: ReleasePreset { ReleasePreset.preset(id: presetID) }
 
     func save() {
         let defaults = UserDefaults.standard
-        defaults.set(apiURL, forKey: Self.apiURLKey)
-        defaults.set(downloadURL, forKey: Self.downloadURLKey)
+        defaults.set(presetID, forKey: Self.presetKey)
+        if isCustom {
+            defaults.set(apiURL, forKey: Self.apiURLKey)
+            defaults.set(downloadURL, forKey: Self.downloadURLKey)
+        } else {
+            defaults.removeObject(forKey: Self.apiURLKey)
+            defaults.removeObject(forKey: Self.downloadURLKey)
+        }
     }
-
-    static func reset() {
-        let defaults = UserDefaults.standard
-        defaults.removeObject(forKey: apiURLKey)
-        defaults.removeObject(forKey: downloadURLKey)
-    }
-
-    /// True when neither field differs from the GitHub defaults.
-    var isDefault: Bool { self == .default }
 
     var apiURLError: String? { Self.urlError(apiURL) }
 
@@ -51,8 +141,6 @@ struct ReleaseSource: Equatable {
 
     var isValid: Bool { apiURLError == nil && downloadURLError == nil }
 
-    /// Arguments appended to every ventoy2disk invocation so the CLI uses
-    /// the same source the UI shows.
     var cliArguments: [String] {
         ["--api-url", apiURL, "--download-url", downloadURL]
     }
@@ -73,76 +161,110 @@ struct ReleaseSource: Equatable {
 
 struct SettingsView: View {
     @State private var source = ReleaseSource.current
-    @State private var showResetConfirmation = false
-
-    private var canSave: Bool { source.isValid }
 
     var body: some View {
         Form {
             Section {
-                LabeledContent("Release info API") {
-                    TextField("API URL", text: $source.apiURL, prompt: Text(ReleaseSource.default.apiURL))
-                        .textFieldStyle(.roundedBorder)
-                        .frame(minWidth: 320)
-                }
-                if let error = source.apiURLError {
-                    Text(error)
-                        .font(.caption)
-                        .foregroundStyle(.red)
-                }
-
-                LabeledContent("Package download") {
-                    TextField("URL template", text: $source.downloadURL, prompt: Text(ReleaseSource.default.downloadURL))
-                        .textFieldStyle(.roundedBorder)
-                        .frame(minWidth: 320)
-                }
-                if let error = source.downloadURLError {
-                    Text(error)
-                        .font(.caption)
-                        .foregroundStyle(.red)
-                } else {
-                    Text("Placeholders: {tag} → v1.1.05, {version} → 1.1.05")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                ForEach(ReleasePreset.all) { preset in
+                    presetRow(preset)
                 }
             } header: {
-                Text("Ventoy Release Source")
+                Text("Download Source")
             } footer: {
-                Text("Where to look up the latest Ventoy release and download install payloads. Changes apply to the next install or update.")
+                Text("Mirror copies are provided by university mirror sites (via MirrorZ). Version lookup still uses the release API; payloads download from the selected source.")
             }
 
-            Section {
-                HStack {
-                    Spacer()
-                    Button("Reset to Defaults", role: .destructive) {
-                        showResetConfirmation = true
+            if source.isCustom {
+                Section {
+                    field(
+                        "Release API",
+                        text: $source.apiURL,
+                        prompt: ReleasePreset.githubAPI,
+                        error: source.apiURLError
+                    )
+                    field(
+                        "Package URL",
+                        text: $source.downloadURL,
+                        prompt: ReleasePreset.githubDownload,
+                        error: source.downloadURLError
+                    )
+                    Text("{tag} → v1.1.18   {version} → 1.1.18")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } header: {
+                    Text("Custom URLs")
+                }
+            } else {
+                Section("Using") {
+                    LabeledContent {
+                        Text(source.downloadURL)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                            .lineLimit(2)
+                    } label: {
+                        Text("Download URL")
                     }
-                    .disabled(source.isDefault)
-
-                    Button("Save") {
-                        source.save()
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!canSave || !hasChanges)
                 }
             }
         }
         .formStyle(.grouped)
-        .frame(width: 520)
+        .frame(width: 560, height: 480)
         .onAppear { source = ReleaseSource.current }
-        .confirmationDialog(
-            "Reset the release source to the official GitHub endpoints?",
-            isPresented: $showResetConfirmation
-        ) {
-            Button("Reset", role: .destructive) {
-                ReleaseSource.reset()
-                source = .default
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("The next install or update will download payloads from GitHub again.")
+        .onChange(of: source) { _, newValue in
+            newValue.save()
         }
     }
 
-    private var hasChanges: Bool { source != ReleaseSource.current }
+    private func presetRow(_ preset: ReleasePreset) -> some View {
+        let selected = source.presetID == preset.id
+        return Button {
+            source = ReleaseSource.select(preset)
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(selected ? Color.accentColor : .secondary)
+                    .imageScale(.large)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(preset.name)
+                        .font(.body.weight(selected ? .semibold : .regular))
+                        .foregroundStyle(.primary)
+                    Text(preset.detail)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer()
+
+                if preset.id == "custom" {
+                    Image(systemName: "slider.horizontal.3")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func field(
+        _ label: String,
+        text: Binding<String>,
+        prompt: String,
+        error: String?
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            TextField(label, text: text, prompt: Text(prompt))
+                .textFieldStyle(.roundedBorder)
+            if let error {
+                Text(error)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+        }
+    }
 }
