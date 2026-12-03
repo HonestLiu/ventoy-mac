@@ -122,7 +122,21 @@ jobs:
           ditto -c -k --sequesterRsrc --keepParent build/Ventoy2Disk.app \
             "build/Ventoy2Disk-${version}.zip"
           tar -C build -czf "build/ventoy2disk-${version}-macos.tar.gz" ventoy2disk
-          ls -la "build/Ventoy2Disk-${version}.zip" "build/ventoy2disk-${version}-macos.tar.gz"
+
+          # DMG with an Applications symlink so users can drag-install.
+          staging="$(mktemp -d)"
+          cp -R build/Ventoy2Disk.app "${staging}/"
+          ln -s /Applications "${staging}/Applications"
+          hdiutil create \
+            -volname "Ventoy2Disk" \
+            -srcfolder "${staging}" \
+            -ov \
+            -format UDZO \
+            "build/Ventoy2Disk-${version}.dmg"
+          rm -rf "${staging}"
+
+          ls -la "build/Ventoy2Disk-${version}".{zip,dmg} \
+            "build/ventoy2disk-${version}-macos.tar.gz"
 
       - name: Sign the update for Sparkle
         id: sparkle
@@ -150,6 +164,7 @@ jobs:
           tag="${{ steps.meta.outputs.tag }}"
           version="${{ steps.meta.outputs.version }}"
           assets=(
+            "build/Ventoy2Disk-${version}.dmg"
             "build/Ventoy2Disk-${version}.zip"
             "build/ventoy2disk-${version}-macos.tar.gz"
           )
