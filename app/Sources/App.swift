@@ -20,6 +20,9 @@ struct VentoyApp: App {
                 RescanCommand()
             }
         }
+        .settings {
+            SettingsView()
+        }
     }
 }
 
@@ -209,12 +212,16 @@ struct ContentView: View {
         if let mb = Int(options.reserveMB.trimmingCharacters(in: .whitespaces)), mb > 0 {
             args += ["-r", String(mb)]
         }
+        args += ReleaseSource.current.cliArguments
         args.append(d.devPath)
         runner.run(arguments: args)
     }
 
     private func runUpdate(_ d: DiskInfo) {
-        runner.run(arguments: ["-u", "-y", d.devPath])
+        var args = ["-u", "-y"]
+        args += ReleaseSource.current.cliArguments
+        args.append(d.devPath)
+        runner.run(arguments: args)
     }
 }
 

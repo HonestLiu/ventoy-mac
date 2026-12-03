@@ -164,7 +164,8 @@ int vt_install(const vt_opts *opts)
     char oldver[64] = { 0 };
     uint8_t zero_buf[512 * 33];
 
-    if (vt_pack_locate(opts->pack_dir, &pack) || vt_pack_load(&pack))
+    if (vt_pack_locate(opts->pack_dir, opts->api_url, opts->download_url, &pack) ||
+        vt_pack_load(&pack))
     {
         return 1;
     }
@@ -340,7 +341,8 @@ int vt_update(const vt_opts *opts)
     uint8_t rsvdata[RSV_SECTORS * 512];
     VTOY_GPT_INFO *gpt = NULL;
 
-    if (vt_pack_locate(opts->pack_dir, &pack) || vt_pack_load(&pack))
+    if (vt_pack_locate(opts->pack_dir, opts->api_url, opts->download_url, &pack) ||
+        vt_pack_load(&pack))
     {
         return 1;
     }

@@ -103,7 +103,8 @@ enum DiskLister {
     }
 
     static func latestReleaseTag() async -> String? {
-        guard let url = URL(string: "https://api.github.com/repos/ventoy/Ventoy/releases/latest") else {
+        let raw = ReleaseSource.current.apiURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: raw) else {
             return nil
         }
         var req = URLRequest(url: url)

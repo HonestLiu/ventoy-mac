@@ -161,7 +161,11 @@ typedef struct vt_pack
     uint8_t *disk_img;         /* decompressed ventoy.disk.img, 32MB */
 } vt_pack;
 
-int vt_pack_locate(const char *pack_dir, vt_pack *pack); /* pack_dir NULL => download/cache */
+/* pack_dir NULL => download/cache. api_url / download_url NULL => official
+ * GitHub defaults; download_url is a template that may contain {tag} and
+ * {version} placeholders. */
+int vt_pack_locate(const char *pack_dir, const char *api_url,
+                   const char *download_url, vt_pack *pack);
 int vt_pack_load(vt_pack *pack);
 void vt_pack_free(vt_pack *pack);
 
@@ -189,6 +193,8 @@ typedef struct vt_opts
     int reserve_mb;
     const char *label;
     const char *pack_dir;
+    const char *api_url;       /* release info JSON; NULL => GitHub */
+    const char *download_url;  /* {tag}/{version} template; NULL => GitHub */
     const char *disk_arg;
 } vt_opts;
 

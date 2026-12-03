@@ -28,6 +28,9 @@ static void print_usage(void)
     printf("   -y          assume yes, no confirmation prompts\n");
     printf("   --pack DIR  use payloads from an extracted ventoy-x.y.z-linux package\n");
     printf("               (default: download the latest release and cache it)\n");
+    printf("   --api-url URL     release info JSON endpoint (default: GitHub API)\n");
+    printf("   --download-url URL package URL template; {tag} and {version} are\n");
+    printf("               substituted (default: GitHub releases)\n");
     printf("\n");
     printf("Find your disk with: diskutil list external\n");
 }
@@ -122,6 +125,24 @@ int main(int argc, char **argv)
                 return 1;
             }
             opts.pack_dir = argv[i];
+        }
+        else if (strcmp(arg, "--api-url") == 0)
+        {
+            if (++i >= argc)
+            {
+                fprintf(stderr, "--api-url requires a URL\n");
+                return 1;
+            }
+            opts.api_url = argv[i];
+        }
+        else if (strcmp(arg, "--download-url") == 0)
+        {
+            if (++i >= argc)
+            {
+                fprintf(stderr, "--download-url requires a URL template\n");
+                return 1;
+            }
+            opts.download_url = argv[i];
         }
         else if (strcmp(arg, "-V") == 0 || strcmp(arg, "--version") == 0)
         {

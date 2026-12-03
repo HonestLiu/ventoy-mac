@@ -2,9 +2,9 @@
  *
  * The install payloads (boot/boot.img, boot/core.img.xz,
  * ventoy/ventoy.disk.img.xz) are taken from the official release package
- * ventoy-x.y.z-linux.tar.gz, downloaded from GitHub and cached under
- * ~/Library/Caches/com.leftshift.ventoy/.  A local package directory can
- * be supplied instead with --pack. */
+ * ventoy-x.y.z-linux.tar.gz, downloaded from GitHub (or a configured
+ * mirror) and cached under ~/Library/Caches/com.leftshift.ventoy/.  A local
+ * package directory can be supplied instead with --pack. */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -18,7 +18,98 @@
 #include "ventoy2disk.h"
 
 #define VENTOY_RELEASE_API "https://api.github.com/repos/ventoy/Ventoy/releases/latest"
+#define VENTOY_DOWNLOAD_URL \
+    "https://github.com/ventoy/Ventoy/releases/download/{tag}/ventoy-{version}-linux.tar.gz"
 #define CORE_IMG_CAP  SIZE_1MB
+
+/* Single-quote a string for /bin/sh so user-supplied URLs cannot inject
+ * shell metacharacters.  Returns 0 on success. */
+static int shell_quote(const char *s, char *out, size_t out_len)
+{
+    size_t used = 0;
+
+    if (out_len < 3)
+    {
+        return 1;
+    }
+
+    out[used++] = '\'';
+    for (; *s; s++)
+    {
+        if (*s == '\'')
+        {
+            /* close, escaped quote, reopen: '\'' */
+            if (used + 4 >= out_len)
+            {
+                return 1;
+            }
+            out[used++] = '\'';
+            out[used++] = '\\';
+            out[used++] = '\'';
+            out[used++] = '\'';
+        }
+        else
+        {
+            if (used + 2 >= out_len)
+            {
+                return 1;
+            }
+            out[used++] = *s;
+        }
+    }
+    if (used + 2 > out_len)
+    {
+        return 1;
+    }
+    out[used++] = '\'';
+    out[used] = '\0';
+    return 0;
+}
+
+/* Expand {tag} and {version} placeholders in the download URL template. */
+static int expand_download_url(const char *tmpl, const char *tag,
+                               const char *version, char *out, size_t out_len)
+{
+    size_t used = 0;
+    const char *p = tmpl;
+
+    while (*p)
+    {
+        const char *value = NULL;
+        size_t value_len;
+
+        if (strncmp(p, "{tag}", 5) == 0)
+        {
+            value = tag;
+            p += 5;
+        }
+        else if (strncmp(p, "{version}", 9) == 0)
+        {
+            value = version;
+            p += 9;
+        }
+        else
+        {
+            if (used + 2 > out_len)
+            {
+                return 1;
+            }
+            out[used++] = *p++;
+            continue;
+        }
+
+        value_len = strlen(value);
+        if (used + value_len + 1 > out_len)
+        {
+            return 1;
+        }
+        memcpy(out + used, value, value_len);
+        used += value_len;
+    }
+
+    out[used] = '\0';
+    return 0;
+}
 
 static const char *cache_root(char *buf, size_t len)
 {
@@ -52,15 +143,23 @@ static int dir_has_payloads(const char *dir)
     return 1;
 }
 
-/* "v1.1.17" from the GitHub API response, NULL on failure */
-static int fetch_latest_tag(char *tag, size_t len)
+/* "v1.1.17" from the release API response, 0 on success */
+static int fetch_latest_tag(const char *api_url, char *tag, size_t len)
 {
     FILE *fp;
     char line[4096];
     char *pos, *end;
     int found = 1;
+    char quoted[1024];
+    char cmd[1200];
 
-    fp = popen("/usr/bin/curl -sfL --max-time 30 " VENTOY_RELEASE_API, "r");
+    if (shell_quote(api_url, quoted, sizeof(quoted)))
+    {
+        return 1;
+    }
+    snprintf(cmd, sizeof(cmd), "/usr/bin/curl -sfL --max-time 30 %s", quoted);
+
+    fp = popen(cmd, "r");
     if (!fp)
     {
         return 1;
@@ -135,10 +234,15 @@ static int newest_cached(const char *root, char *dir, size_t len)
     return 0;
 }
 
-static int download_release(const char *root, const char *tag, char *dir, size_t len)
+static int download_release(const char *root, const char *tag,
+                            const char *download_url, char *dir, size_t len)
 {
-    char cmd[2048];
+    char cmd[4096];
     char tarball[1400];
+    char url[2048];
+    char quoted_url[2200];
+    char quoted_tarball[1500];
+    char quoted_root[1200];
     const char *ver = (tag[0] == 'v') ? tag + 1 : tag;
 
     snprintf(dir, len, "%s/ventoy-%s", root, ver);
@@ -147,19 +251,33 @@ static int download_release(const char *root, const char *tag, char *dir, size_t
         return 0;
     }
 
+    if (expand_download_url(download_url, tag, ver, url, sizeof(url)))
+    {
+        fprintf(stderr, "Download URL template is too long\n");
+        return 1;
+    }
+
     printf("Downloading Ventoy %s release payloads ...\n", tag);
 
-    snprintf(cmd, sizeof(cmd), "mkdir -p '%s'", root);
+    if (shell_quote(root, quoted_root, sizeof(quoted_root)))
+    {
+        return 1;
+    }
+    snprintf(cmd, sizeof(cmd), "mkdir -p %s", quoted_root);
     if (system(cmd) != 0)
     {
         return 1;
     }
 
     snprintf(tarball, sizeof(tarball), "%s/ventoy-%s-linux.tar.gz", root, ver);
+    if (shell_quote(url, quoted_url, sizeof(quoted_url)) ||
+        shell_quote(tarball, quoted_tarball, sizeof(quoted_tarball)))
+    {
+        return 1;
+    }
     snprintf(cmd, sizeof(cmd),
-             "/usr/bin/curl -sfL --max-time 300 -o '%s' "
-             "'https://github.com/ventoy/Ventoy/releases/download/%s/ventoy-%s-linux.tar.gz'",
-             tarball, tag, ver);
+             "/usr/bin/curl -sfL --max-time 300 -o %s %s",
+             quoted_tarball, quoted_url);
     if (system(cmd) != 0)
     {
         fprintf(stderr, "Failed to download Ventoy release %s\n", tag);
@@ -167,7 +285,8 @@ static int download_release(const char *root, const char *tag, char *dir, size_t
         return 1;
     }
 
-    snprintf(cmd, sizeof(cmd), "/usr/bin/tar -xzf '%s' -C '%s'", tarball, root);
+    snprintf(cmd, sizeof(cmd), "/usr/bin/tar -xzf %s -C %s",
+             quoted_tarball, quoted_root);
     if (system(cmd) != 0)
     {
         fprintf(stderr, "Failed to extract %s\n", tarball);
@@ -186,7 +305,8 @@ static int download_release(const char *root, const char *tag, char *dir, size_t
     return 0;
 }
 
-int vt_pack_locate(const char *pack_dir, vt_pack *pack)
+int vt_pack_locate(const char *pack_dir, const char *api_url,
+                   const char *download_url, vt_pack *pack)
 {
     char root[1024];
     char tag[64];
@@ -204,11 +324,20 @@ int vt_pack_locate(const char *pack_dir, vt_pack *pack)
         return 0;
     }
 
+    if (!api_url)
+    {
+        api_url = VENTOY_RELEASE_API;
+    }
+    if (!download_url)
+    {
+        download_url = VENTOY_DOWNLOAD_URL;
+    }
+
     cache_root(root, sizeof(root));
 
-    if (fetch_latest_tag(tag, sizeof(tag)) == 0)
+    if (fetch_latest_tag(api_url, tag, sizeof(tag)) == 0)
     {
-        if (download_release(root, tag, pack->dir, sizeof(pack->dir)) == 0)
+        if (download_release(root, tag, download_url, pack->dir, sizeof(pack->dir)) == 0)
         {
             return 0;
         }

@@ -1,14 +1,28 @@
 name: release
 
-# Builds, signs, and notarizes the app on version tags, attaches the app zip
-# and CLI tarball to a GitHub Release, signs the update for Sparkle, appends
-# the appcast entry on main, and publishes the Homebrew cask.
+# Cloud build: compile the CLI and app on a macOS runner and attach the
+# artifacts to a GitHub Release. Signing / notarization / Sparkle / Homebrew
+# run only when their secrets are present, so a fork without an Apple
+# Developer account still produces downloadable builds.
+#
+# Trigger by pushing a vX.Y.Z tag, or from the Actions tab with workflow_dispatch.
+
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build (e.g. v0.1.4). Empty = current ref, tagged as the Makefile version."
+        required: false
+        type: string
 
 permissions:
   contents: write
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref }}
+  cancel-in-progress: false
 
 jobs:
   release:
@@ -17,120 +31,201 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          ref: ${{ inputs.tag || github.ref }}
 
-      - name: Verify the tag matches the Makefile version
+      - name: Resolve version and release tag
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
-          grep -q "^V2D_VERSION := ${version}\$" Makefile
+          makefile_version="$(sed -n 's/^V2D_VERSION := //p' Makefile)"
+          if [ -n "${INPUT_TAG}" ]; then
+            tag="${INPUT_TAG}"
+          elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            tag="${GITHUB_REF_NAME}"
+          else
+            tag="v${makefile_version}"
+          fi
+          version="${tag#v}"
+
+          # Enforce Makefile == tag only for real tag pushes.
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${version}" != "${makefile_version}" ]; then
+            echo "Tag ${tag} does not match Makefile V2D_VERSION ${makefile_version}" >&2
+            exit 1
+          fi
+
+          {
+            echo "tag=${tag}"
+            echo "version=${version}"
+            echo "makefile_version=${makefile_version}"
+          } >> "${GITHUB_OUTPUT}"
+          echo "Building ${tag} (Makefile ${makefile_version})"
 
       - name: Import the signing certificate
-        # The .p12 comes in base64 via env (single-line values are masked
-        # reliably) into a throwaway keychain that dies with the runner.
+        id: cert
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
         run: |
           set -euo pipefail
-          keychain="$RUNNER_TEMP/build.keychain-db"
+          if [ -z "${APPLE_CERTIFICATE}" ] || [ -z "${APPLE_CERTIFICATE_PASSWORD}" ]; then
+            echo "signed=false" >> "${GITHUB_OUTPUT}"
+            echo "No signing certificate in secrets; the build stays unsigned."
+            exit 0
+          fi
+          keychain="${RUNNER_TEMP}/build.keychain-db"
           password="$(uuidgen)"
-          security create-keychain -p "$password" "$keychain"
-          security set-keychain-settings -lut 21600 "$keychain"
-          security unlock-keychain -p "$password" "$keychain"
-          printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/cert.p12"
-          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" \
-            -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
-          rm "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "${password}" "${keychain}"
+          security set-keychain-settings -lut 21600 "${keychain}"
+          security unlock-keychain -p "${password}" "${keychain}"
+          printf '%s' "${APPLE_CERTIFICATE}" | base64 --decode > "${RUNNER_TEMP}/cert.p12"
+          security import "${RUNNER_TEMP}/cert.p12" -k "${keychain}" \
+            -P "${APPLE_CERTIFICATE_PASSWORD}" -T /usr/bin/codesign
+          rm "${RUNNER_TEMP}/cert.p12"
           security set-key-partition-list -S apple-tool:,apple: \
-            -k "$password" "$keychain" >/dev/null
-          security list-keychains -d user -s "$keychain" login.keychain-db
+            -k "${password}" "${keychain}" >/dev/null
+          security list-keychains -d user -s "${keychain}" login.keychain-db
+          echo "signed=true" >> "${GITHUB_OUTPUT}"
+
+      - name: Test configuration editing
+        run: make test-config
 
       - name: Build
         run: make app
 
       - name: Notarize and staple
+        if: steps.cert.outputs.signed == 'true'
         env:
           APPLE_API_KEY_P8_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: |
           set -euo pipefail
-          printf '%s' "$APPLE_API_KEY_P8_BASE64" | base64 --decode > "$RUNNER_TEMP/AuthKey.p8"
-          ditto -c -k --sequesterRsrc --keepParent build/Ventoy2Disk.app "$RUNNER_TEMP/notarize.zip"
-          xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" \
-            --key "$RUNNER_TEMP/AuthKey.p8" \
-            --key-id "${{ secrets.APPLE_API_KEY }}" \
-            --issuer "${{ secrets.APPLE_API_ISSUER }}" \
+          if [ -z "${APPLE_API_KEY_P8_BASE64}" ] || [ -z "${APPLE_API_KEY}" ] || [ -z "${APPLE_API_ISSUER}" ]; then
+            echo "Notarization secrets missing; skipping."
+            exit 0
+          fi
+          printf '%s' "${APPLE_API_KEY_P8_BASE64}" | base64 --decode > "${RUNNER_TEMP}/AuthKey.p8"
+          ditto -c -k --sequesterRsrc --keepParent build/Ventoy2Disk.app "${RUNNER_TEMP}/notarize.zip"
+          xcrun notarytool submit "${RUNNER_TEMP}/notarize.zip" \
+            --key "${RUNNER_TEMP}/AuthKey.p8" \
+            --key-id "${APPLE_API_KEY}" \
+            --issuer "${APPLE_API_ISSUER}" \
             --wait
           xcrun stapler staple build/Ventoy2Disk.app
 
       - name: Package
         run: |
           set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
+          version="${{ steps.meta.outputs.version }}"
           ditto -c -k --sequesterRsrc --keepParent build/Ventoy2Disk.app \
             "build/Ventoy2Disk-${version}.zip"
           tar -C build -czf "build/ventoy2disk-${version}-macos.tar.gz" ventoy2disk
+          ls -la "build/Ventoy2Disk-${version}.zip" "build/ventoy2disk-${version}-macos.tar.gz"
 
       - name: Sign the update for Sparkle
+        id: sparkle
         env:
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
         run: |
           set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
-          echo "$SPARKLE_PRIVATE_KEY" | build/Sparkle/bin/sign_update \
+          version="${{ steps.meta.outputs.version }}"
+          if [ -z "${SPARKLE_PRIVATE_KEY}" ] || [ ! -x build/Sparkle/bin/sign_update ]; then
+            echo "skipped=true" >> "${GITHUB_OUTPUT}"
+            echo "No Sparkle private key; skipping update signature."
+            exit 0
+          fi
+          echo "${SPARKLE_PRIVATE_KEY}" | build/Sparkle/bin/sign_update \
             --ed-key-file - "build/Ventoy2Disk-${version}.zip" \
-            > "$RUNNER_TEMP/sparkle-attrs"
+            > "${RUNNER_TEMP}/sparkle-attrs"
+          echo "skipped=false" >> "${GITHUB_OUTPUT}"
 
-      - name: Create the GitHub release
+      - name: Create or update the GitHub release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
-          gh release create "$GITHUB_REF_NAME" \
-            "build/Ventoy2Disk-${version}.zip" \
-            "build/ventoy2disk-${version}-macos.tar.gz" \
-            --title "Ventoy2Disk ${version}" \
-            --generate-notes
+          tag="${{ steps.meta.outputs.tag }}"
+          version="${{ steps.meta.outputs.version }}"
+          assets=(
+            "build/Ventoy2Disk-${version}.zip"
+            "build/ventoy2disk-${version}-macos.tar.gz"
+          )
+
+          # Make sure the release tag points at the commit we just built.
+          if ! git ls-remote --exit-code --tags origin "refs/tags/${tag}" >/dev/null 2>&1; then
+            git tag "${tag}" HEAD
+            git push origin "refs/tags/${tag}"
+          fi
+
+          if gh release view "${tag}" >/dev/null 2>&1; then
+            gh release upload "${tag}" "${assets[@]}" --clobber
+          else
+            gh release create "${tag}" "${assets[@]}" \
+              --title "Ventoy2Disk ${version}" \
+              --generate-notes \
+              --verify-tag
+          fi
+          echo "Release assets:"
+          gh release view "${tag}" --json assets --jq '.assets[].name'
 
       - name: Update the appcast on main
-        # GITHUB_TOKEN pushes don't trigger workflows, which is exactly right
-        # for a bot commit that only edits appcast.xml.
+        if: steps.sparkle.outputs.skipped == 'false'
         run: |
           set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
+          version="${{ steps.meta.outputs.version }}"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git fetch origin main
           git checkout -B main origin/main
-          scripts/update-appcast.sh "$version" "$(cat "$RUNNER_TEMP/sparkle-attrs")"
+          scripts/update-appcast.sh "${version}" "$(cat "${RUNNER_TEMP}/sparkle-attrs")"
           git add appcast.xml
+          git diff --cached --quiet && exit 0
           git commit -m "Update appcast for ${version}"
           git push origin main
 
-      - name: Generate tap token
-        id: tap-token
+      - name: Publish the Homebrew casks
+        id: tap
+        env:
+          RELEASE_APP_ID: ${{ secrets.RELEASE_APP_ID }}
+          RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${RELEASE_APP_ID}" ] || [ -z "${RELEASE_APP_PRIVATE_KEY}" ]; then
+            echo "skipped=true" >> "${GITHUB_OUTPUT}"
+            echo "No GitHub App secrets; skipping Homebrew tap publish."
+            exit 0
+          fi
+          echo "skipped=false" >> "${GITHUB_OUTPUT}"
+
+      - name: Push Homebrew casks
+        if: steps.tap.outputs.skipped == 'false'
         uses: actions/create-github-app-token@v3
+        id: tap-token
         with:
           app-id: ${{ secrets.RELEASE_APP_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
           owner: fcjr
           repositories: homebrew-fcjr
 
-      - name: Publish the Homebrew casks
+      - name: Commit casks to the tap
+        if: steps.tap.outputs.skipped == 'false'
         env:
           TAP_TOKEN: ${{ steps.tap-token.outputs.token }}
         run: |
           set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
+          version="${{ steps.meta.outputs.version }}"
           sha_app="$(shasum -a 256 "build/Ventoy2Disk-${version}.zip" | awk '{print $1}')"
           sha_cli="$(shasum -a 256 "build/ventoy2disk-${version}-macos.tar.gz" | awk '{print $1}')"
-          git clone "https://x-access-token:${TAP_TOKEN}@github.com/fcjr/homebrew-fcjr.git" "$RUNNER_TEMP/tap"
-          mkdir -p "$RUNNER_TEMP/tap/Casks"
+          git clone "https://x-access-token:${TAP_TOKEN}@github.com/fcjr/homebrew-fcjr.git" "${RUNNER_TEMP}/tap"
+          mkdir -p "${RUNNER_TEMP}/tap/Casks"
           sed -e "s/VERSION_PLACEHOLDER/${version}/" -e "s/SHA256_PLACEHOLDER/${sha_app}/" \
-            homebrew/ventoy2disk.rb > "$RUNNER_TEMP/tap/Casks/ventoy2disk.rb"
+            homebrew/ventoy2disk.rb > "${RUNNER_TEMP}/tap/Casks/ventoy2disk.rb"
           sed -e "s/VERSION_PLACEHOLDER/${version}/" -e "s/SHA256_PLACEHOLDER/${sha_cli}/" \
-            homebrew/ventoy2disk-cli.rb > "$RUNNER_TEMP/tap/Casks/ventoy2disk-cli.rb"
-          cd "$RUNNER_TEMP/tap"
+            homebrew/ventoy2disk-cli.rb > "${RUNNER_TEMP}/tap/Casks/ventoy2disk-cli.rb"
+          cd "${RUNNER_TEMP}/tap"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add Casks/ventoy2disk.rb Casks/ventoy2disk-cli.rb
