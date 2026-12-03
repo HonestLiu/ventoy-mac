@@ -66,7 +66,7 @@ struct ContentView: View {
             detail
         }
         .navigationTitle(selected?.mediaName ?? "Ventoy2Disk")
-        .toolbar(removing: .title)
+        .hideToolbarTitle()
         .toolbar { toolbarContent }
         .focusedSceneValue(\.refreshDisks, refresh)
         .frame(minWidth: 880, minHeight: 560)

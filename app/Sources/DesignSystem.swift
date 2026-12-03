@@ -196,3 +196,17 @@ struct SheetHeader: View {
         }
     }
 }
+
+extension View {
+    /// Hides the automatic window title in the toolbar where the OS supports it.
+    /// The hero card already displays the drive name, so the title is redundant
+    /// on macOS 15+. macOS 14 keeps the title because the API is unavailable.
+    @ViewBuilder
+    func hideToolbarTitle() -> some View {
+        if #available(macOS 15.0, *) {
+            self.toolbar(removing: .title)
+        } else {
+            self
+        }
+    }
+}
