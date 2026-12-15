@@ -30,12 +30,12 @@ enum InstallPhase: Hashable {
 
     var label: String? {
         switch self {
-        case .clearing: return "Clearing old partition data…"
-        case .formatting: return "Formatting exFAT partition…"
-        case .writingEFI: return "Writing EFI partition image…"
-        case .writingBoot: return "Writing boot image…"
-        case .writingTable: return "Writing partition table…"
-        case .syncing: return "Syncing…"
+        case .clearing: return L("Clearing old partition data…")
+        case .formatting: return L("Formatting exFAT partition…")
+        case .writingEFI: return L("Writing EFI partition image…")
+        case .writingBoot: return L("Writing boot image…")
+        case .writingTable: return L("Writing partition table…")
+        case .syncing: return L("Syncing…")
         case .idle: return nil
         }
     }
@@ -43,12 +43,12 @@ enum InstallPhase: Hashable {
     /// Short label used by the progress checklist.
     var title: String {
         switch self {
-        case .clearing: return "Clear disk"
-        case .formatting: return "Format exFAT"
-        case .writingEFI: return "Write EFI files"
-        case .writingBoot: return "Write boot image"
-        case .writingTable: return "Write partition table"
-        case .syncing: return "Sync"
+        case .clearing: return L("Clear disk")
+        case .formatting: return L("Format exFAT")
+        case .writingEFI: return L("Write EFI files")
+        case .writingBoot: return L("Write boot image")
+        case .writingTable: return L("Write partition table")
+        case .syncing: return L("Sync")
         case .idle: return ""
         }
     }

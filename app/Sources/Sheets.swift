@@ -2,13 +2,36 @@ import SwiftUI
 import AppKit
 
 struct InstallOptions {
-    var gpt = false
-    var secureBoot = true
-    var label = "Ventoy"
-    var reserveMB = ""
+    var gpt: Bool
+    var secureBoot: Bool
+    var label: String
+    var reserveMB: String
+
+    init() {
+        let defaults = UserDefaults.standard
+        gpt = defaults.bool(forKey: AppSettings.defaultGPTKey)
+        secureBoot = defaults.object(forKey: AppSettings.defaultSecureBootKey) as? Bool ?? true
+        let savedLabel = (defaults.string(forKey: AppSettings.defaultVolumeLabelKey) ?? "")
+            .trimmingCharacters(in: .whitespaces)
+        label = savedLabel.isEmpty ? "Ventoy" : savedLabel
+        let reserve = defaults.integer(forKey: AppSettings.defaultReserveMBKey)
+        reserveMB = reserve > 0 ? String(reserve) : ""
+    }
 
     var reserveBytes: UInt64 {
         UInt64(max(0, Int(reserveMB.trimmingCharacters(in: .whitespaces)) ?? 0)) * 1_048_576
+    }
+}
+
+enum InstallAction: Equatable {
+    case install, reinstall, update
+
+    var title: String {
+        switch self {
+        case .install: return L("Install")
+        case .reinstall: return L("Reinstall")
+        case .update: return L("Update")
+        }
     }
 }
 
@@ -24,26 +47,27 @@ struct InstallSheet: View {
         VStack(alignment: .leading, spacing: 0) {
             SheetHeader(
                 icon: isReinstall ? "arrow.triangle.2.circlepath" : "externaldrive.badge.plus",
-                title: isReinstall ? "Reinstall Ventoy" : "Install Ventoy",
+                title: isReinstall ? L("Reinstall Ventoy") : L("Install Ventoy"),
                 subtitle: isReinstall
-                    ? "Refresh the boot files on “\(disk.mediaName)”"
-                    : "Set up “\(disk.mediaName)” as a multi-boot drive"
+                    ? L("Refresh the boot files on “%@”", disk.mediaName)
+                    : L("Set up “%@” as a multi-boot drive", disk.mediaName)
             )
             .padding(22)
 
             VStack(alignment: .leading, spacing: 16) {
                 Callout(
                     icon: "exclamationmark.triangle.fill",
-                    title: "This erases the drive",
-                    message: "Everything on \(disk.devPath) (\(disk.sizeString)) will be permanently erased. This can’t be undone.",
+                    title: L("This erases the drive"),
+                    message: L("Everything on %@ (%@) will be permanently erased. This can’t be undone.",
+                               disk.devPath, disk.sizeString),
                     tint: .red
                 )
 
                 Card {
                     VStack(spacing: 0) {
-                        OptionRow("Partition style",
-                                  help: "MBR boots the widest range of machines. GPT is required for disks larger than 2 TB.") {
-                            Picker("Partition style", selection: $options.gpt) {
+                        OptionRow(L("Partition style"),
+                                  help: L("MBR boots the widest range of machines. GPT is required for disks larger than 2 TB.")) {
+                            Picker(L("Partition style"), selection: $options.gpt) {
                                 Text("MBR").tag(false)
                                 Text("GPT").tag(true)
                             }
@@ -54,18 +78,18 @@ struct InstallSheet: View {
 
                         Divider()
 
-                        OptionRow("Secure Boot",
-                                  help: "Keep the shim chain so the drive can boot with Secure Boot enabled.") {
-                            Toggle("Secure Boot", isOn: $options.secureBoot)
+                        OptionRow(L("Secure Boot"),
+                                  help: L("Keep the shim chain so the drive can boot with Secure Boot enabled.")) {
+                            Toggle(L("Secure Boot"), isOn: $options.secureBoot)
                                 .labelsHidden()
                                 .toggleStyle(.switch)
                         }
 
                         Divider()
 
-                        OptionRow("Volume label",
-                                  help: "Name of the exFAT data partition.") {
-                            TextField("Volume label", text: $options.label)
+                        OptionRow(L("Volume label"),
+                                  help: L("Name of the exFAT data partition.")) {
+                            TextField(L("Volume label"), text: $options.label)
                                 .labelsHidden()
                                 .textFieldStyle(.roundedBorder)
                                 .frame(width: 150)
@@ -73,8 +97,8 @@ struct InstallSheet: View {
 
                         Divider()
 
-                        OptionRow("Reserved space",
-                                  help: "Unpartitioned space left at the end of the disk.") {
+                        OptionRow(L("Reserved space"),
+                                  help: L("Unpartitioned space left at the end of the disk.")) {
                             HStack(spacing: 6) {
                                 TextField("0", text: $options.reserveMB)
                                     .labelsHidden()
@@ -89,9 +113,9 @@ struct InstallSheet: View {
                 }
 
                 VStack(alignment: .leading, spacing: 8) {
-                    SectionLabel(text: "Resulting layout")
+                    SectionLabel(text: L("Resulting layout"))
                     PartitionBar(regions: afterRegions(disk, options), height: 28)
-                        .help("Layout written by the installer. Small regions are drawn wider than scale.")
+                        .help(L("Layout written by the installer. Small regions are drawn wider than scale."))
                     HStack(spacing: 8) {
                         ForEach(afterLegend(disk, options), id: \.text) { item in
                             LegendChip(kind: item.kind, text: item.text)
@@ -107,9 +131,9 @@ struct InstallSheet: View {
 
             HStack(spacing: 10) {
                 Spacer()
-                Button("Cancel", role: .cancel) { dismiss() }
+                Button(L("Cancel"), role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button(isReinstall ? "Erase and Reinstall" : "Erase and Install") {
+                Button(isReinstall ? L("Erase and Reinstall") : L("Erase and Install")) {
                     dismiss()
                     onConfirm(options)
                 }
@@ -129,7 +153,7 @@ struct InstallSheet: View {
 struct ProgressSheet: View {
     @ObservedObject var runner: Runner
     let disk: DiskInfo?
-    let actionTitle: String
+    let action: InstallAction
     let onDone: () -> Void
 
     private var phase: InstallPhase {
@@ -137,26 +161,27 @@ struct ProgressSheet: View {
     }
 
     /// The installer's step log only applies to install/reinstall, not update.
-    private var showsSteps: Bool { actionTitle != "Update" }
+    private var showsSteps: Bool { action != .update }
 
     private var title: String {
-        if runner.running { return "\(actionTitle) “\(disk?.mediaName ?? "disk")”…" }
-        if runner.canceled { return "\(actionTitle) canceled" }
-        if runner.lastSucceeded == true { return "\(actionTitle) complete" }
-        return "\(actionTitle) failed"
+        let name = disk?.mediaName ?? L("disk")
+        if runner.running { return L("%@ “%@”…", action.title, name) }
+        if runner.canceled { return L("%@ canceled", action.title) }
+        if runner.lastSucceeded == true { return L("%@ complete", action.title) }
+        return L("%@ failed", action.title)
     }
 
     private var subtitle: String {
         if runner.running {
-            return phase.label ?? "Waiting for authorization…"
+            return phase.label ?? L("Waiting for authorization…")
         }
         if runner.canceled {
-            return "No changes were made to the disk."
+            return L("No changes were made to the disk.")
         }
         if runner.lastSucceeded == true {
-            return "You can copy ISO files to the drive once macOS remounts it."
+            return L("You can copy ISO files to the drive once macOS remounts it.")
         }
-        return "The installer reported an error. See details below."
+        return L("The installer reported an error. See details below.")
     }
 
     var body: some View {
@@ -200,7 +225,7 @@ struct ProgressSheet: View {
 
             HStack {
                 Spacer()
-                Button("Done") { onDone() }
+                Button(L("Done")) { onDone() }
                     .keyboardShortcut(.defaultAction)
                     .disabled(runner.running)
             }
@@ -247,7 +272,7 @@ struct ProgressSheet: View {
     private var stepsView: some View {
         let currentIndex = InstallPhase.steps.firstIndex(of: phase)
         return VStack(alignment: .leading, spacing: 8) {
-            SectionLabel(text: "Progress")
+            SectionLabel(text: L("Progress"))
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 8),
                                 GridItem(.flexible(), spacing: 8)],
                       alignment: .leading,
@@ -328,10 +353,10 @@ struct ProgressSheet: View {
     private var logView: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                SectionLabel(text: "Installer output")
+                SectionLabel(text: L("Installer output"))
                 Spacer()
                 if !runner.running && !runner.log.isEmpty {
-                    Button("Copy") {
+                    Button(L("Copy")) {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(runner.log, forType: .string)
                     }
@@ -362,7 +387,7 @@ struct ProgressSheet: View {
                     proxy.scrollTo("logEnd", anchor: .bottom)
                 }
             }
-            .help("Raw output from the ventoy2disk installer")
+            .help(L("Raw output from the ventoy2disk installer"))
         }
     }
 }
@@ -373,7 +398,7 @@ func afterRegions(_ d: DiskInfo, _ options: InstallOptions) -> [MapRegion] {
         MapRegion(id: "data", label: "exFAT", kind: .data, size: max(d.size, 1)),
     ]
     if options.reserveBytes > 0 {
-        regions.append(MapRegion(id: "rsv", label: "reserved", kind: .reserved,
+        regions.append(MapRegion(id: "rsv", label: L("reserved"), kind: .reserved,
                                  size: options.reserveBytes, fixedWidth: 20))
     }
     regions.append(MapRegion(id: "efi", label: "VTOYEFI", kind: .efi,
@@ -396,7 +421,7 @@ func afterLegend(_ d: DiskInfo, _ options: InstallOptions) -> [LegendSpec] {
     ]
     if options.reserveBytes > 0 {
         items.append(LegendSpec(kind: .reserved,
-                                text: "reserved \(options.reserveMB.trimmingCharacters(in: .whitespaces)) MB"))
+                                text: L("reserved %@ MB", options.reserveMB.trimmingCharacters(in: .whitespaces))))
     }
     items.append(LegendSpec(kind: .efi, text: "VTOYEFI 32 MB"))
     return items

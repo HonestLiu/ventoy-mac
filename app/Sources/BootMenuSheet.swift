@@ -48,7 +48,7 @@ struct BootMenuSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             SheetHeader(icon: "list.bullet.rectangle",
-                        title: "Boot Menu",
+                        title: L("Boot Menu"),
                         subtitle: disk.parts.first?.name ?? disk.mediaName)
                 .padding(22)
 
@@ -57,13 +57,13 @@ struct BootMenuSheet: View {
                     if snapshot != nil {
                         Card {
                             VStack(spacing: 0) {
-                                OptionRow("Menu style",
-                                          help: "A flat list, or one folder per directory.") {
-                                    Picker("Menu style", selection: $values.menuMode) {
-                                        Text("List").tag("0")
-                                        Text("Folders").tag("1")
+                                OptionRow(L("Menu style"),
+                                          help: L("A flat list, or one folder per directory.")) {
+                                    Picker(L("Menu style"), selection: $values.menuMode) {
+                                        Text(L("List")).tag("0")
+                                        Text(L("Folders")).tag("1")
                                         if values.menuMode != "0" && values.menuMode != "1" {
-                                            Text("Current (\(values.menuMode))").tag(values.menuMode)
+                                            Text(L("Current (%@)", values.menuMode)).tag(values.menuMode)
                                         }
                                     }
                                     .labelsHidden()
@@ -73,21 +73,21 @@ struct BootMenuSheet: View {
 
                                 Divider()
 
-                                OptionRow("Boot automatically",
+                                OptionRow(L("Boot automatically"),
                                           help: values.automatic
-                                          ? "Starts the default image after \(values.delay) seconds."
-                                          : "Waits for you to choose an image.") {
-                                    Toggle("Boot automatically", isOn: $values.automatic)
+                                          ? L("Starts the default image after %lld seconds.", values.delay)
+                                          : L("Waits for you to choose an image.")) {
+                                    Toggle(L("Boot automatically"), isOn: $values.automatic)
                                         .labelsHidden()
                                         .toggleStyle(.switch)
                                 }
 
                                 if values.automatic {
                                     Divider()
-                                    OptionRow("Delay",
-                                              help: "Seconds before the default image starts.") {
+                                    OptionRow(L("Delay"),
+                                              help: L("Seconds before the default image starts.")) {
                                         Stepper(value: $values.delay, in: 0...3600) {
-                                            Text("\(values.delay) s")
+                                            Text(L("%lld s", values.delay))
                                                 .font(.callout.monospacedDigit())
                                                 .frame(minWidth: 44, alignment: .trailing)
                                         }
@@ -98,13 +98,13 @@ struct BootMenuSheet: View {
                                 Divider()
 
                                 VStack(alignment: .leading, spacing: 8) {
-                                    Text("Default image")
+                                    Text(L("Default image"))
                                         .font(.callout.weight(.medium))
                                     HStack(spacing: 10) {
                                         Image(systemName: "doc")
                                             .foregroundStyle(.secondary)
                                         Text(values.image.isEmpty
-                                             ? "First image in the menu"
+                                             ? L("First image in the menu")
                                              : values.image)
                                             .font(.callout)
                                             .foregroundStyle(values.image.isEmpty ? .secondary : .primary)
@@ -112,9 +112,9 @@ struct BootMenuSheet: View {
                                             .textSelection(.enabled)
                                         Spacer(minLength: 8)
                                         if !values.image.isEmpty {
-                                            Button("Clear") { values.image = "" }
+                                            Button(L("Clear")) { values.image = "" }
                                         }
-                                        Button("Choose…", action: chooseImage)
+                                        Button(L("Choose…"), action: chooseImage)
                                     }
                                     .padding(10)
                                     .background(
@@ -129,7 +129,7 @@ struct BootMenuSheet: View {
 
                         if snapshot?.configuration.hasModeOverrides == true {
                             Callout(icon: "info.circle",
-                                    message: "This drive has firmware-specific settings that can override these global options.",
+                                    message: L("This drive has firmware-specific settings that can override these global options."),
                                     tint: .accentColor)
                         }
 
@@ -142,7 +142,7 @@ struct BootMenuSheet: View {
                         HStack(spacing: 10) {
                             ProgressView()
                                 .controlSize(.small)
-                            Text("Reading configuration…")
+                            Text(L("Reading configuration…"))
                                 .font(.callout)
                                 .foregroundStyle(.secondary)
                         }
@@ -167,10 +167,10 @@ struct BootMenuSheet: View {
                         .controlSize(.small)
                 }
                 Spacer()
-                Button("Cancel", role: .cancel) { dismiss() }
+                Button(L("Cancel"), role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
                     .disabled(saving)
-                Button("Save Changes", action: save)
+                Button(L("Save Changes"), action: save)
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
                     .disabled(busy || snapshot == nil || !changed)
@@ -215,7 +215,7 @@ struct BootMenuSheet: View {
             let root = mount.root.resolvingSymlinksInPath().path + "/"
             let path = url.resolvingSymlinksInPath().path
             guard path.hasPrefix(root) else {
-                errorMessage = "Choose an image already stored on this drive."
+                errorMessage = L("Choose an image already stored on this drive.")
                 return
             }
             let chosen = "/" + path.dropFirst(root.count)
@@ -224,7 +224,7 @@ struct BootMenuSheet: View {
                 // Ventoy data partitions and grub path lookups are case-insensitive.
                 if !folder.isEmpty,
                    chosen.range(of: "/" + folder + "/", options: [.anchored, .caseInsensitive]) == nil {
-                    errorMessage = "Choose an image within this drive’s configured search folder (\(searchRoot))."
+                    errorMessage = L("Choose an image within this drive’s configured search folder (%@).", searchRoot)
                     return
                 }
             }

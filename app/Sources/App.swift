@@ -30,7 +30,7 @@ struct VentoyApp: App {
 struct RescanCommand: View {
     @FocusedValue(\.refreshDisks) private var refresh
     var body: some View {
-        Button("Rescan Disks") { refresh?() }
+        Button(L("Rescan Disks")) { refresh?() }
             .keyboardShortcut("r")
             .disabled(refresh == nil)
     }
@@ -55,7 +55,7 @@ struct ContentView: View {
     @State private var showInstallSheet = false
     @State private var bootMenuDisk: DiskInfo?
     @State private var showProgress = false
-    @State private var actionTitle = "Install"
+    @State private var action = InstallAction.install
 
     private var selected: DiskInfo? { disks.first { $0.id == selectedID } }
 
@@ -78,10 +78,13 @@ struct ContentView: View {
         .onChange(of: runner.running) { _, running in
             if !running { refresh() }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .appSettingsChanged)) { _ in
+            refresh()
+        }
         .sheet(isPresented: $showInstallSheet) {
             if let d = selected {
                 InstallSheet(disk: d) { options in
-                    actionTitle = d.ventoyInstalled ? "Reinstall" : "Install"
+                    action = d.ventoyInstalled ? .reinstall : .install
                     runInstall(d, options)
                     showProgress = true
                 }
@@ -91,7 +94,7 @@ struct ContentView: View {
             BootMenuSheet(disk: disk)
         }
         .sheet(isPresented: $showProgress) {
-            ProgressSheet(runner: runner, disk: selected, actionTitle: actionTitle) {
+            ProgressSheet(runner: runner, disk: selected, action: action) {
                 showProgress = false
             }
         }
@@ -105,7 +108,7 @@ struct ContentView: View {
                            busy: runner.running,
                            onInstall: { showInstallSheet = true },
                            onUpdate: {
-                               actionTitle = "Update"
+                               action = .update
                                runUpdate(d)
                                showProgress = true
                            },
@@ -121,7 +124,7 @@ struct ContentView: View {
                 if disks.isEmpty {
                     HStack(spacing: 8) {
                         Image(systemName: "externaldrive")
-                        Text("No drives found")
+                        Text(L("No drives found"))
                     }
                     .font(.callout)
                     .foregroundStyle(.secondary)
@@ -133,7 +136,7 @@ struct ContentView: View {
                     }
                 }
             } header: {
-                Text("External Drives")
+                Text(L("External Drives"))
             }
         }
         .listStyle(.sidebar)
@@ -150,8 +153,8 @@ struct ContentView: View {
                     .fill(disks.isEmpty ? Color(nsColor: .tertiaryLabelColor) : Color.green)
                     .frame(width: 6, height: 6)
                 Text(disks.isEmpty
-                     ? "No drives connected"
-                     : "\(disks.count) drive\(disks.count == 1 ? "" : "s") connected")
+                     ? L("No drives connected")
+                     : L(disks.count == 1 ? "%lld drive connected" : "%lld drives connected", disks.count))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -168,10 +171,10 @@ struct ContentView: View {
             Button {
                 refresh()
             } label: {
-                Label("Rescan", systemImage: "arrow.clockwise")
+                Label(L("Rescan"), systemImage: "arrow.clockwise")
             }
             .disabled(runner.running)
-            .help("Rescan external disks (⌘R)")
+            .help(L("Rescan external disks (⌘R)"))
         }
     }
 
@@ -193,9 +196,9 @@ struct ContentView: View {
             }
 
             VStack(spacing: 5) {
-                Text("No external drives")
+                Text(L("No external drives"))
                     .font(.title2.weight(.semibold))
-                Text("Connect a USB drive to turn it into a multi-boot installer.")
+                Text(L("Connect a USB drive to turn it into a multi-boot installer."))
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -204,7 +207,7 @@ struct ContentView: View {
             Button {
                 refresh()
             } label: {
-                Label("Rescan", systemImage: "arrow.clockwise")
+                Label(L("Rescan"), systemImage: "arrow.clockwise")
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
@@ -250,9 +253,9 @@ struct ContentView: View {
 
 func schemeName(_ scheme: String?) -> String {
     switch scheme {
-    case "MBR": return "Master Boot Record"
-    case "GPT": return "GUID Partition Map"
-    default: return "No partition table"
+    case "MBR": return L("Master Boot Record")
+    case "GPT": return L("GUID Partition Map")
+    default: return L("No partition table")
     }
 }
 
@@ -281,7 +284,7 @@ private struct SidebarDiskRow: View {
                 Image(systemName: "checkmark.seal.fill")
                     .font(.caption)
                     .foregroundStyle(.green)
-                    .help("Ventoy installed")
+                    .help(L("Ventoy installed"))
             }
         }
         .padding(.vertical, 3)
@@ -334,13 +337,13 @@ struct DiskDetailView: View {
                     HStack(spacing: 8) {
                         statusPill
                         if updateAvailable {
-                            StatusPill(text: "Update available",
+                            StatusPill(text: L("Update available"),
                                        icon: "arrow.down.circle.fill",
                                        tint: .orange)
                         }
                     }
 
-                    Text("\(disk.sizeString) · \(schemeName(disk.scheme))")
+                    Text(L("%@ · %@", disk.sizeString, schemeName(disk.scheme)))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -351,8 +354,8 @@ struct DiskDetailView: View {
 
             HStack(spacing: 12) {
                 Text(disk.ventoyInstalled
-                     ? "Ready for ISO files."
-                     : "Not set up for Ventoy yet.")
+                     ? L("Ready for ISO files.")
+                     : L("Not set up for Ventoy yet."))
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -379,11 +382,12 @@ struct DiskDetailView: View {
     @ViewBuilder
     private var statusPill: some View {
         if disk.ventoyInstalled {
-            StatusPill(text: "Ventoy \(disk.ventoyVersion ?? "installed")",
+            let version = disk.ventoyVersion ?? ""
+            StatusPill(text: version.isEmpty ? L("Ventoy installed") : L("Ventoy %@", version),
                        icon: "checkmark.seal.fill",
                        tint: .green)
         } else {
-            StatusPill(text: "Not installed",
+            StatusPill(text: L("Not installed"),
                        icon: "circle.dashed",
                        tint: Color(nsColor: .secondaryLabelColor))
         }
@@ -394,20 +398,20 @@ struct DiskDetailView: View {
         if disk.ventoyInstalled {
             HStack(spacing: 8) {
                 Button(action: onBootMenu) {
-                    Label("Boot Menu…", systemImage: "list.bullet.rectangle")
+                    Label(L("Boot Menu…"), systemImage: "list.bullet.rectangle")
                 }
                 .disabled(busy)
-                .help("Configure the boot menu on this drive")
+                .help(L("Configure the boot menu on this drive"))
 
                 Button(action: onUpdate) {
-                    Label("Update", systemImage: "arrow.triangle.2.circlepath")
+                    Label(L("Update"), systemImage: "arrow.triangle.2.circlepath")
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(busy)
-                .help("Update the boot files in place. Files on the data partition are untouched.")
+                .help(L("Update the boot files in place. Files on the data partition are untouched."))
 
                 Menu {
-                    Button("Reinstall Ventoy…", role: .destructive, action: onInstall)
+                    Button(L("Reinstall Ventoy…"), role: .destructive, action: onInstall)
                 } label: {
                     Image(systemName: "ellipsis.circle")
                         .imageScale(.large)
@@ -416,17 +420,17 @@ struct DiskDetailView: View {
                 .buttonStyle(.borderless)
                 .fixedSize()
                 .disabled(busy)
-                .help("More actions")
+                .help(L("More actions"))
 
             }
         } else {
             Button(action: onInstall) {
-                Label("Install Ventoy…", systemImage: "externaldrive.badge.plus")
+                Label(L("Install Ventoy…"), systemImage: "externaldrive.badge.plus")
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
             .disabled(busy)
-            .help("Erase the selected disk and install Ventoy")
+            .help(L("Erase the selected disk and install Ventoy"))
         }
     }
 
@@ -434,18 +438,18 @@ struct DiskDetailView: View {
         Card {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Label("Partition layout", systemImage: "square.split.2x1")
+                    Label(L("Partition layout"), systemImage: "square.split.2x1")
                         .font(.headline)
                     Spacer()
-                    Text("\(disk.sectorCount.formatted()) sectors")
+                    Text(L("%@ sectors", disk.sectorCount.formatted()))
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
 
                 PartitionBar(regions: nowRegions, height: 30)
                     .help(disk.ventoyInstalled
-                          ? "Current layout: this disk carries Ventoy. Small regions are drawn wider than scale."
-                          : "Current layout — installing Ventoy erases everything here.")
+                          ? L("Current layout: this disk carries Ventoy. Small regions are drawn wider than scale.")
+                          : L("Current layout — installing Ventoy erases everything here."))
 
                 HStack(spacing: 8) {
                     ForEach(nowLegend, id: \.text) { item in
@@ -460,43 +464,71 @@ struct DiskDetailView: View {
     private var detailsCard: some View {
         Card {
             HStack(alignment: .top, spacing: 24) {
-                detailColumn(title: "Drive", rows: [
-                    DetailItem(icon: "number", label: "Device", value: disk.devPath, mono: true),
-                    DetailItem(icon: "internaldrive", label: "Capacity", value: disk.sizeString),
-                    DetailItem(icon: "square.split.2x1",
-                               label: "Partition map",
-                               value: schemeName(disk.scheme)),
-                ])
+                detailColumn(title: L("Drive"), rows: driveRows)
 
                 Divider()
-                    .frame(height: 132)
+                    .frame(height: 188)
 
-                detailColumn(title: "Ventoy", rows: ventoyRows)
+                detailColumn(title: L("Ventoy"), rows: ventoyRows)
             }
         }
+    }
+
+    private var driveRows: [DetailItem] {
+        var rows = [
+            DetailItem(icon: "number", label: L("Device"), value: disk.devPath, mono: true),
+            DetailItem(icon: "internaldrive", label: L("Capacity"), value: disk.sizeString),
+            DetailItem(icon: "square.split.2x1",
+                       label: L("Partition map"),
+                       value: schemeName(disk.scheme)),
+        ]
+        if let serial = disk.serialNumber {
+            rows.append(DetailItem(icon: "barcode",
+                                   label: L("Serial number"),
+                                   value: serial,
+                                   mono: true))
+        }
+        if let connection = disk.connectionString {
+            rows.append(DetailItem(icon: "cable.connector",
+                                   label: L("Connection"),
+                                   value: connection))
+        }
+        return rows
     }
 
     private var ventoyRows: [DetailItem] {
         var rows = [
             DetailItem(icon: "checkmark.seal",
-                       label: "Version",
+                       label: L("Version"),
                        value: disk.ventoyInstalled
-                       ? (disk.ventoyVersion ?? "Installed")
-                       : "Not installed"),
+                       ? (disk.ventoyVersion ?? L("Installed"))
+                       : L("Not installed")),
             DetailItem(icon: "arrow.down.circle",
-                       label: "Latest release",
-                       value: latest ?? "Checking…"),
+                       label: L("Latest release"),
+                       value: latest ?? L("Checking…")),
         ]
         if disk.ventoyInstalled {
             rows.append(DetailItem(icon: "externaldrive",
-                                   label: "Data volume",
+                                   label: L("Data volume"),
                                    value: disk.parts.first?.name ?? "—"))
+            rows.append(DetailItem(icon: "chart.pie",
+                                   label: L("Storage"),
+                                   value: storageText))
         } else {
             rows.append(DetailItem(icon: "square.stack",
-                                   label: "Partitions",
+                                   label: L("Partitions"),
                                    value: "\(disk.parts.count)"))
         }
         return rows
+    }
+
+    private var storageText: String {
+        guard let space = disk.dataSpace else { return L("Not mounted") }
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        let used = formatter.string(fromByteCount: Int64(space.used))
+        let free = formatter.string(fromByteCount: Int64(space.available))
+        return L("%@ used · %@ free", used, free)
     }
 
     @ViewBuilder
@@ -504,15 +536,17 @@ struct DiskDetailView: View {
         if disk.ventoyInstalled {
             Callout(
                 icon: "doc.on.clipboard",
-                title: "Copy ISO files to get started",
-                message: "Drag .iso, .wim or .img files onto “\(disk.parts.first?.name ?? "the data volume")”. \(disk.mediaName) lists them in its boot menu.",
+                title: L("Copy ISO files to get started"),
+                message: L("Drag .iso, .wim or .img files onto “%@”. %@ lists them in its boot menu.",
+                           disk.parts.first?.name ?? L("the data volume"),
+                           disk.mediaName),
                 tint: .accentColor
             )
         } else {
             Callout(
                 icon: "sparkles",
-                title: "One drive, many installers",
-                message: "Ventoy adds a small boot partition without giving up the rest of the drive. Install once, then copy image files and update in place.",
+                title: L("One drive, many installers"),
+                message: L("Ventoy adds a small boot partition without giving up the rest of the drive. Install once, then copy image files and update in place."),
                 tint: .accentColor
             )
         }
@@ -552,7 +586,7 @@ struct DiskDetailView: View {
 
     private var nowRegions: [MapRegion] {
         if disk.parts.isEmpty {
-            return [MapRegion(id: "raw", label: "No partitions", kind: .existing, size: disk.size)]
+            return [MapRegion(id: "raw", label: L("No partitions"), kind: .existing, size: disk.size)]
         }
         if disk.ventoyInstalled, disk.parts.count == 2 {
             let p1 = disk.parts[0]
@@ -564,7 +598,7 @@ struct DiskDetailView: View {
         }
         return disk.parts.map { p in
             MapRegion(id: p.id,
-                      label: p.name ?? p.content ?? "partition",
+                      label: p.name ?? p.content ?? L("partition"),
                       kind: .existing,
                       size: p.size)
         }
@@ -581,7 +615,7 @@ struct DiskDetailView: View {
         }
         return disk.parts.map { p in
             let size = ByteCountFormatter.string(fromByteCount: Int64(p.size), countStyle: .file)
-            return LegendSpec(kind: .existing, text: "\(p.name ?? p.content ?? "partition") \(size)")
+            return LegendSpec(kind: .existing, text: "\(p.name ?? p.content ?? L("partition")) \(size)")
         }
     }
 }

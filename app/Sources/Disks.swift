@@ -7,6 +7,12 @@ struct PartSlice: Hashable, Identifiable {
     let content: String?
 }
 
+struct VolumeSpace: Hashable {
+    let total: UInt64
+    let available: UInt64
+    var used: UInt64 { total > available ? total - available : 0 }
+}
+
 struct DiskInfo: Identifiable, Hashable {
     let id: String
     let mediaName: String
@@ -15,8 +21,22 @@ struct DiskInfo: Identifiable, Hashable {
     let parts: [PartSlice]
     let ventoyInstalled: Bool
     let ventoyVersion: String?
+    let serialNumber: String?
+    let busProtocol: String?
+    let usbSpeedCode: Int?
+    let dataSpace: VolumeSpace?
 
     var devPath: String { "/dev/" + id }
+    var connectionString: String? {
+        let proto = busProtocol?.trimmingCharacters(in: .whitespaces)
+        let speed = usbSpeedCode.flatMap(DriveInfo.usbSpeedDescription)
+        switch (proto?.isEmpty == false ? proto : nil, speed) {
+        case let (p?, s?): return L("%@ · %@", p, s)
+        case let (p?, nil): return p
+        case let (nil, s?): return s
+        default: return nil
+        }
+    }
     var sectorCount: UInt64 { size / 512 }
     var sizeString: String {
         ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)
@@ -62,7 +82,7 @@ enum DiskLister {
                 return nil
             }
             if (info["VirtualOrPhysical"] as? String) == "Virtual",
-               !UserDefaults.standard.bool(forKey: "ShowVirtualDisks") {
+               !UserDefaults.standard.bool(forKey: AppSettings.showVirtualDisksKey) {
                 return nil
             }
             let content = d["Content"] as? String
@@ -92,13 +112,27 @@ enum DiskLister {
             let name = ((info["MediaName"] as? String)
                         ?? (info["IORegistryEntryName"] as? String))?
                 .trimmingCharacters(in: .whitespaces)
+            let hardware = DriveInfo.hardware(bsdName: dev)
+            let busProtocol = (info["BusProtocol"] as? String)?
+                .trimmingCharacters(in: .whitespaces)
+            var dataSpace: VolumeSpace?
+            if vtoyPart != nil, slices.count == 2,
+               slices[0].id == dev + "s1", slices[0].name != "VTOYEFI",
+               let pInfo = diskutilPlist(["info", "-plist", slices[0].id]),
+               let mountPoint = pInfo["MountPoint"] as? String, !mountPoint.isEmpty {
+                dataSpace = volumeSpace(atPath: mountPoint)
+            }
             return DiskInfo(id: dev,
-                            mediaName: (name?.isEmpty == false ? name! : "External disk"),
+                            mediaName: (name?.isEmpty == false ? name! : L("External disk")),
                             size: size,
                             scheme: scheme,
                             parts: slices,
                             ventoyInstalled: vtoyPart != nil,
-                            ventoyVersion: version)
+                            ventoyVersion: version,
+                            serialNumber: hardware.serialNumber,
+                            busProtocol: (busProtocol?.isEmpty == false) ? busProtocol : nil,
+                            usbSpeedCode: hardware.usbSpeedCode,
+                            dataSpace: dataSpace)
         }
     }
 
@@ -127,6 +161,24 @@ enum DiskLister {
         let rest = cfg[start.upperBound...]
         guard let end = rest.firstIndex(of: "\"") else { return nil }
         return String(rest[..<end])
+    }
+
+    private static func volumeSpace(atPath path: String) -> VolumeSpace? {
+        let url = URL(fileURLWithPath: path, isDirectory: true)
+        guard let values = try? url.resourceValues(forKeys: [
+            .volumeTotalCapacityKey,
+            .volumeAvailableCapacityKey,
+            .volumeAvailableCapacityForImportantUsageKey,
+        ]), let total = values.volumeTotalCapacity, total > 0 else {
+            return nil
+        }
+        // Important-usage capacity can be reported as 0 on non-APFS volumes
+        // such as the exFAT data partition, so fall back to the plain value.
+        let important = values.volumeAvailableCapacityForImportantUsage ?? 0
+        let plain = Int64(values.volumeAvailableCapacity ?? 0)
+        let available = important > 0 ? important : plain
+        return VolumeSpace(total: UInt64(total),
+                           available: min(UInt64(max(available, 0)), UInt64(total)))
     }
 
     private static func diskutilPlist(_ args: [String]) -> [String: Any]? {

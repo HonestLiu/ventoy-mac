@@ -65,12 +65,12 @@ enum ConfigurationError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .invalidDocument: return "The existing configuration could not be edited. Its contents have been left unchanged."
-        case .changed: return "The configuration was changed outside this window. Close and reopen Boot Menu before saving."
-        case .disconnected: return "The selected data volume is no longer mounted. Reconnect the drive and reopen Boot Menu."
-        case .unsupportedLayout: return "This drive’s partition layout is not a standard Ventoy layout, so its boot menu cannot be edited here."
-        case .notMounted: return "The data partition on this drive is not mounted. macOS may not support its file system; use a drive formatted as exFAT, FAT32 or NTFS."
-        case .linkedPath: return "The ventoy folder or configuration file on this drive is a symbolic link, which will not be followed. Replace it with a regular folder and file."
+        case .invalidDocument: return L("The existing configuration could not be edited. Its contents have been left unchanged.")
+        case .changed: return L("The configuration was changed outside this window. Close and reopen Boot Menu before saving.")
+        case .disconnected: return L("The selected data volume is no longer mounted. Reconnect the drive and reopen Boot Menu.")
+        case .unsupportedLayout: return L("This drive’s partition layout is not a standard Ventoy layout, so its boot menu cannot be edited here.")
+        case .notMounted: return L("The data partition on this drive is not mounted. macOS may not support its file system; use a drive formatted as exFAT, FAT32 or NTFS.")
+        case .linkedPath: return L("The ventoy folder or configuration file on this drive is a symbolic link, which will not be followed. Replace it with a regular folder and file.")
         }
     }
 }

@@ -20,7 +20,7 @@ enum PrivilegedRunner {
         var authRef: AuthorizationRef?
         guard AuthorizationCreate(nil, nil, [], &authRef) == errAuthorizationSuccess,
               let auth = authRef else {
-            return .failed("Could not create an authorization reference.")
+            return .failed(L("Could not create an authorization reference."))
         }
         defer { AuthorizationFree(auth, [.destroyRights]) }
 
@@ -36,11 +36,11 @@ enum PrivilegedRunner {
         }
         if status == errAuthorizationCanceled { return .canceled }
         guard status == errAuthorizationSuccess else {
-            return .failed("Authorization failed (status \(status)).")
+            return .failed(L("Authorization failed (status %d).", status))
         }
 
         guard let sym = dlsym(dlopen(nil, RTLD_NOW), "AuthorizationExecuteWithPrivileges") else {
-            return .failed("AuthorizationExecuteWithPrivileges is unavailable on this system.")
+            return .failed(L("AuthorizationExecuteWithPrivileges is unavailable on this system."))
         }
         let exec = unsafeBitCast(sym, to: AEWP.self)
 
@@ -51,7 +51,7 @@ enum PrivilegedRunner {
             exec(auth, sh, [], &argv, &fp)
         }
         guard rc == errAuthorizationSuccess, let pipe = fp else {
-            return .failed("Failed to launch the privileged process (status \(rc)).")
+            return .failed(L("Failed to launch the privileged process (status %d).", rc))
         }
         var buf = [CChar](repeating: 0, count: 4096)
         while fgets(&buf, Int32(buf.count), pipe) != nil {
@@ -75,7 +75,7 @@ final class Runner: ObservableObject {
     func run(arguments: [String]) {
         guard !running else { return }
         guard let cli = Bundle.main.path(forResource: "ventoy2disk", ofType: nil) else {
-            log = "error: ventoy2disk helper missing from app bundle\n"
+            log = L("error: ventoy2disk helper missing from app bundle") + "\n"
             lastSucceeded = false
             return
         }
@@ -111,7 +111,7 @@ final class Runner: ObservableObject {
         switch outcome {
         case .canceled:
             canceled = true
-            log += "\nCanceled.\n"
+            log += "\n" + L("Canceled.") + "\n"
         case .failed(let message):
             lastSucceeded = false
             log += "\n" + message + "\n"
@@ -121,7 +121,7 @@ final class Runner: ObservableObject {
                 lastSucceeded = (code == 0)
             } else {
                 lastSucceeded = false
-                log += "\nThe installer exited unexpectedly.\n"
+                log += "\n" + L("The installer exited unexpectedly.") + "\n"
             }
         }
     }

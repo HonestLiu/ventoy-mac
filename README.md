@@ -46,6 +46,47 @@ sudo ventoy2disk -l /dev/disk4  # show what's installed
 
 Run `ventoy2disk -h` for the full option list.
 
+## Building from source
+
+Requirements:
+
+- macOS 14 or later
+- Xcode or the Xcode Command Line Tools (`cc`, `swift`, `swiftc`, `lipo`, `iconutil`)
+- `make`
+- Network access on the first `make app` build to download Sparkle 2.9.4
+
+Build the CLI only:
+
+```sh
+make                 # produces build/ventoy2disk
+```
+
+Build the GUI app bundle (and the CLI helper it embeds):
+
+```sh
+make app             # produces build/Ventoy2Disk.app
+make dist            # optional: zips the app into build/Ventoy2Disk-<version>.zip
+```
+
+The build links against the Sparkle framework, which is downloaded into
+`build/Sparkle` on first use. Code signing is optional: if the Developer ID
+identity in `Makefile` (`SIGN_IDENTITY`) is not available, the binaries are
+left unsigned and you can sign them yourself or run them locally.
+
+If your Command Line Tools SDK declares SwiftUI macros but does not ship the
+SwiftUIMacros plugin, point the build at an older SDK:
+
+```sh
+make app APP_SDK=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk
+```
+
+Run the configuration tests and clean build artifacts:
+
+```sh
+make test-config     # unit tests for BootMenuConfiguration
+make clean           # remove build/
+```
+
 ## License
 
 GPLv3+, same as Ventoy. Partition layout logic and vendored components are

@@ -87,7 +87,9 @@ $(ICON): app/icon.swift
 	swift app/icon.swift $(BUILD)/AppIcon.iconset
 	iconutil -c icns $(BUILD)/AppIcon.iconset -o $(ICON)
 
-app: $(BIN) sign $(SWIFT_SRCS) app/Info.plist $(ICON) $(SPARKLE_FW)
+LOCALIZED := $(wildcard app/Resources/*.lproj/*)
+
+app: $(BIN) sign $(SWIFT_SRCS) app/Info.plist $(ICON) $(SPARKLE_FW) $(LOCALIZED)
 	rm -rf $(APP)
 	mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources $(APP)/Contents/Frameworks
 	swiftc -O -parse-as-library $(APP_SDK_FLAGS) -target arm64-apple-macos14.0 -F $(SPARKLE_DIR) \
@@ -100,6 +102,7 @@ app: $(BIN) sign $(SWIFT_SRCS) app/Info.plist $(ICON) $(SPARKLE_FW)
 	sed 's/@VERSION@/$(V2D_VERSION)/g' app/Info.plist > $(APP)/Contents/Info.plist
 	cp $(BIN) $(APP)/Contents/Resources/ventoy2disk
 	cp $(ICON) $(APP)/Contents/Resources/AppIcon.icns
+	cp -R app/Resources/*.lproj $(APP)/Contents/Resources/
 	ditto $(SPARKLE_FW) $(APP)/Contents/Frameworks/Sparkle.framework
 	@if security find-identity -v -p codesigning 2>/dev/null | grep -q "$(SIGN_IDENTITY)"; then \
 	    codesign --force --options runtime --timestamp --deep \
@@ -122,7 +125,7 @@ clean:
 
 test-config:
 	@mkdir -p $(BUILD)
-	swiftc app/Sources/BootMenuConfiguration.swift app/Tests/BootMenuConfigurationTests.swift -o $(BUILD)/test-config
+	swiftc app/Sources/Localization.swift app/Sources/BootMenuConfiguration.swift app/Tests/BootMenuConfigurationTests.swift -o $(BUILD)/test-config
 	$(BUILD)/test-config
 
 .PHONY: all sign app dist clean test-config
