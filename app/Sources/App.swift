@@ -148,10 +148,7 @@ struct ContentView: View {
     private var sidebarFooter: some View {
         VStack(spacing: 0) {
             Divider()
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(disks.isEmpty ? Color(nsColor: .tertiaryLabelColor) : Color.green)
-                    .frame(width: 6, height: 6)
+            HStack {
                 Text(disks.isEmpty
                      ? L("No drives connected")
                      : L(disks.count == 1 ? "%lld drive connected" : "%lld drives connected", disks.count))
@@ -180,20 +177,10 @@ struct ContentView: View {
 
     private var emptyState: some View {
         VStack(spacing: 18) {
-            ZStack {
-                Circle()
-                    .fill(
-                        LinearGradient(colors: [Color.accentColor.opacity(0.18),
-                                                Color.accentColor.opacity(0.04)],
-                                       startPoint: .topLeading,
-                                       endPoint: .bottomTrailing)
-                    )
-                    .frame(width: 124, height: 124)
-                Image(systemName: "externaldrive.badge.plus")
-                    .font(.system(size: 48, weight: .regular))
-                    .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(Color.accentColor)
-            }
+            Image(systemName: "externaldrive.badge.plus")
+                .font(.system(size: 46, weight: .regular))
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(Color(nsColor: .secondaryLabelColor))
 
             VStack(spacing: 5) {
                 Text(L("No external drives"))
@@ -325,16 +312,19 @@ struct DiskDetailView: View {
     }
 
     private var hero: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(alignment: .top, spacing: 18) {
-                DriveGlyph(size: 64)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 12) {
+                DriveGlyph(size: 40,
+                           tint: disk.ventoyInstalled
+                           ? .accentColor
+                           : Color(nsColor: .secondaryLabelColor))
 
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 2) {
                     Text(disk.mediaName)
-                        .font(.system(size: 26, weight: .bold, design: .rounded))
+                        .font(.title2.weight(.semibold))
                         .lineLimit(1)
 
-                    HStack(spacing: 8) {
+                    HStack(spacing: 10) {
                         statusPill
                         if updateAvailable {
                             StatusPill(text: L("Update available"),
@@ -344,39 +334,21 @@ struct DiskDetailView: View {
                     }
 
                     Text(L("%@ · %@", disk.sizeString, schemeName(disk.scheme)))
-                        .font(.subheadline)
+                        .font(.callout)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
 
-                Spacer(minLength: 0)
-            }
-
-            HStack(spacing: 12) {
-                Text(disk.ventoyInstalled
-                     ? L("Ready for ISO files.")
-                     : L("Not set up for Ventoy yet."))
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                Spacer(minLength: 8)
+                Spacer(minLength: 12)
                 heroActions
             }
+
+            Text(disk.ventoyInstalled
+                 ? L("Ready for ISO files.")
+                 : L("Not set up for Ventoy yet."))
+                .font(.callout)
+                .foregroundStyle(.secondary)
         }
-        .padding(22)
-        .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(
-                    LinearGradient(colors: [Color.accentColor.opacity(0.20),
-                                            Color.accentColor.opacity(0.04)],
-                                   startPoint: .topLeading,
-                                   endPoint: .bottomTrailing)
-                )
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(Color.accentColor.opacity(0.18), lineWidth: 1)
-        )
     }
 
     @ViewBuilder
@@ -437,8 +409,8 @@ struct DiskDetailView: View {
     private var layoutCard: some View {
         Card {
             VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Label(L("Partition layout"), systemImage: "square.split.2x1")
+                HStack(alignment: .firstTextBaseline) {
+                    Text(L("Partition layout"))
                         .font(.headline)
                     Spacer()
                     Text(L("%@ sectors", disk.sectorCount.formatted()))
@@ -465,10 +437,7 @@ struct DiskDetailView: View {
         Card {
             HStack(alignment: .top, spacing: 24) {
                 detailColumn(title: L("Drive"), rows: driveRows)
-
                 Divider()
-                    .frame(height: 188)
-
                 detailColumn(title: L("Ventoy"), rows: ventoyRows)
             }
         }
@@ -476,21 +445,18 @@ struct DiskDetailView: View {
 
     private var driveRows: [DetailItem] {
         var rows = [
-            DetailItem(icon: "number", label: L("Device"), value: disk.devPath, mono: true),
-            DetailItem(icon: "internaldrive", label: L("Capacity"), value: disk.sizeString),
-            DetailItem(icon: "square.split.2x1",
-                       label: L("Partition map"),
+            DetailItem(label: L("Device"), value: disk.devPath, mono: true),
+            DetailItem(label: L("Capacity"), value: disk.sizeString),
+            DetailItem(label: L("Partition map"),
                        value: schemeName(disk.scheme)),
         ]
         if let serial = disk.serialNumber {
-            rows.append(DetailItem(icon: "barcode",
-                                   label: L("Serial number"),
+            rows.append(DetailItem(label: L("Serial number"),
                                    value: serial,
                                    mono: true))
         }
         if let connection = disk.connectionString {
-            rows.append(DetailItem(icon: "cable.connector",
-                                   label: L("Connection"),
+            rows.append(DetailItem(label: L("Connection"),
                                    value: connection))
         }
         return rows
@@ -498,25 +464,20 @@ struct DiskDetailView: View {
 
     private var ventoyRows: [DetailItem] {
         var rows = [
-            DetailItem(icon: "checkmark.seal",
-                       label: L("Version"),
+            DetailItem(label: L("Version"),
                        value: disk.ventoyInstalled
                        ? (disk.ventoyVersion ?? L("Installed"))
                        : L("Not installed")),
-            DetailItem(icon: "arrow.down.circle",
-                       label: L("Latest release"),
+            DetailItem(label: L("Latest release"),
                        value: latest ?? L("Checking…")),
         ]
         if disk.ventoyInstalled {
-            rows.append(DetailItem(icon: "externaldrive",
-                                   label: L("Data volume"),
+            rows.append(DetailItem(label: L("Data volume"),
                                    value: disk.parts.first?.name ?? "—"))
-            rows.append(DetailItem(icon: "chart.pie",
-                                   label: L("Storage"),
+            rows.append(DetailItem(label: L("Storage"),
                                    value: storageText))
         } else {
-            rows.append(DetailItem(icon: "square.stack",
-                                   label: L("Partitions"),
+            rows.append(DetailItem(label: L("Partitions"),
                                    value: "\(disk.parts.count)"))
         }
         return rows
@@ -535,7 +496,7 @@ struct DiskDetailView: View {
     private var nextStepCard: some View {
         if disk.ventoyInstalled {
             Callout(
-                icon: "doc.on.clipboard",
+                icon: "info.circle",
                 title: L("Copy ISO files to get started"),
                 message: L("Drag .iso, .wim or .img files onto “%@”. %@ lists them in its boot menu.",
                            disk.parts.first?.name ?? L("the data volume"),
@@ -544,7 +505,7 @@ struct DiskDetailView: View {
             )
         } else {
             Callout(
-                icon: "sparkles",
+                icon: "info.circle",
                 title: L("One drive, many installers"),
                 message: L("Ventoy adds a small boot partition without giving up the rest of the drive. Install once, then copy image files and update in place."),
                 tint: .accentColor
@@ -553,23 +514,18 @@ struct DiskDetailView: View {
     }
 
     private func detailColumn(title: String, rows: [DetailItem]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             SectionLabel(text: title)
             ForEach(rows) { item in
-                HStack(alignment: .top, spacing: 9) {
-                    Image(systemName: item.icon)
-                        .font(.system(size: 12, weight: .semibold))
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text(item.label)
+                        .font(.callout)
                         .foregroundStyle(.secondary)
-                        .frame(width: 16, height: 18)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(item.label)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Text(item.value)
-                            .font(item.mono ? .callout.monospaced() : .callout.weight(.medium))
-                            .textSelection(.enabled)
-                            .lineLimit(1)
-                    }
+                        .frame(width: 112, alignment: .leading)
+                    Text(item.value)
+                        .font(item.mono ? .callout.monospaced() : .callout)
+                        .textSelection(.enabled)
+                        .lineLimit(1)
                 }
             }
         }
@@ -578,7 +534,6 @@ struct DiskDetailView: View {
 
     private struct DetailItem: Identifiable {
         let id = UUID()
-        let icon: String
         let label: String
         let value: String
         var mono = false

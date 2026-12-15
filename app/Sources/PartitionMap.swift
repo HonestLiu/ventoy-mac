@@ -69,11 +69,11 @@ enum RegionKind {
 
     var fill: Color {
         switch self {
-        case .boot: return Color(nsColor: .systemOrange).opacity(0.55)
+        case .boot: return Color(nsColor: .systemOrange)
         case .data: return Color.accentColor
-        case .efi: return Color(nsColor: .systemOrange)
-        case .reserved: return Color(nsColor: .quaternaryLabelColor).opacity(0.65)
-        case .existing: return Color(nsColor: .tertiaryLabelColor).opacity(0.55)
+        case .efi: return Color(nsColor: .systemIndigo)
+        case .reserved: return Color(nsColor: .quaternaryLabelColor)
+        case .existing: return Color(nsColor: .tertiaryLabelColor)
         }
     }
 
@@ -99,8 +99,6 @@ struct PartitionBar: View {
     var activeID: String?
     var faded = false
     var height: CGFloat = 26
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var pulse = false
 
     private let spacing: CGFloat = 2
     private let inset: CGFloat = 2
@@ -123,22 +121,16 @@ struct PartitionBar: View {
             }
             .padding(inset)
             .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.primary.opacity(0.05))
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color.primary.opacity(0.045))
             )
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(Color(nsColor: .separatorColor).opacity(0.55), lineWidth: 1)
             )
         }
         .frame(height: height)
-        .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true)) {
-                pulse = true
-            }
-        }
     }
 
     private func segment(_ r: MapRegion, width: CGFloat) -> some View {
@@ -153,12 +145,12 @@ struct PartitionBar: View {
             .overlay { segmentLabel(r, width: width) }
             .overlay {
                 if active {
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
                         .strokeBorder(Color.white.opacity(0.9), lineWidth: 2)
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-            .opacity(activeBrightness(active))
+            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .opacity(faded ? 0.6 : 1)
             .saturation(faded ? 0.6 : 1)
     }
 
@@ -166,22 +158,11 @@ struct PartitionBar: View {
     private func segmentLabel(_ r: MapRegion, width: CGFloat) -> some View {
         if width > 64 {
             Text(r.label)
-                .font(.system(size: 10, weight: .semibold))
+                .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(r.kind.labelColor)
                 .lineLimit(1)
                 .padding(.horizontal, 4)
-                .background(
-                    Capsule().fill(r.kind == .data
-                                   ? Color.clear
-                                   : Color(nsColor: .windowBackgroundColor).opacity(0.82))
-                )
         }
-    }
-
-    private func activeBrightness(_ active: Bool) -> Double {
-        guard active else { return faded ? 0.7 : 1 }
-        if reduceMotion { return 1 }
-        return pulse ? 0.55 : 1
     }
 }
 
@@ -199,13 +180,13 @@ struct Hatch: View {
     }
 }
 
-/// Legend chip used under partition bars.
+/// Legend item used under partition bars.
 struct LegendChip: View {
     let kind: RegionKind
     let text: String
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 5) {
             RoundedRectangle(cornerRadius: 2, style: .continuous)
                 .fill(kind.fill)
                 .overlay {
@@ -221,8 +202,6 @@ struct LegendChip: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background(Capsule(style: .continuous).fill(Color.primary.opacity(0.05)))
+        .padding(.vertical, 2)
     }
 }

@@ -240,20 +240,17 @@ struct ProgressSheet: View {
 
     @ViewBuilder
     private var statusIcon: some View {
-        ZStack {
-            Circle()
-                .fill(statusTint.opacity(0.12))
-                .frame(width: 48, height: 48)
+        Group {
             if runner.running {
                 ProgressView()
                     .controlSize(.small)
             } else {
                 Image(systemName: statusSymbol)
-                    .font(.system(size: 22, weight: .semibold))
+                    .font(.system(size: 18, weight: .medium))
                     .foregroundStyle(statusTint)
             }
         }
-        .frame(width: 48, height: 48)
+        .frame(width: 24, height: 24)
     }
 
     private var statusSymbol: String {
@@ -271,67 +268,56 @@ struct ProgressSheet: View {
 
     private var stepsView: some View {
         let currentIndex = InstallPhase.steps.firstIndex(of: phase)
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: 6) {
             SectionLabel(text: L("Progress"))
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8),
-                                GridItem(.flexible(), spacing: 8)],
-                      alignment: .leading,
-                      spacing: 8) {
+            VStack(alignment: .leading, spacing: 5) {
                 ForEach(Array(InstallPhase.steps.indices), id: \.self) { index in
-                    stepCell(InstallPhase.steps[index], index: index, currentIndex: currentIndex)
+                    stepRow(InstallPhase.steps[index], index: index, currentIndex: currentIndex)
                 }
             }
         }
     }
 
-    private func stepCell(_ step: InstallPhase, index: Int, currentIndex: Int?) -> some View {
+    private func stepRow(_ step: InstallPhase, index: Int, currentIndex: Int?) -> some View {
         let state = stepState(index: index, currentIndex: currentIndex)
         return HStack(spacing: 8) {
             Image(systemName: state.icon)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(state.tint)
-                .frame(width: 16)
+                .frame(width: 14)
             Text(step.title)
-                .font(.caption)
+                .font(.callout)
                 .foregroundStyle(state.done ? .secondary : .primary)
                 .lineLimit(1)
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 7)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(state.background)
-        )
     }
 
     private struct StepState {
         let icon: String
         let tint: Color
-        let background: Color
         let done: Bool
     }
 
     private func stepState(index: Int, currentIndex: Int?) -> StepState {
         let pending = StepState(icon: "circle",
                                 tint: Color(nsColor: .tertiaryLabelColor),
-                                background: .clear,
                                 done: false)
 
         if !runner.running {
             if runner.lastSucceeded == true {
                 return StepState(icon: "checkmark.circle.fill",
-                                 tint: .green, background: .clear, done: true)
+                                 tint: .green, done: true)
             }
             if runner.canceled { return pending }
             guard let currentIndex else { return pending }
             if index < currentIndex {
                 return StepState(icon: "checkmark.circle.fill",
-                                 tint: .green, background: .clear, done: true)
+                                 tint: .green, done: true)
             }
             if index == currentIndex {
                 return StepState(icon: "exclamationmark.circle.fill",
-                                 tint: .orange, background: .clear, done: false)
+                                 tint: .orange, done: false)
             }
             return pending
         }
@@ -339,12 +325,11 @@ struct ProgressSheet: View {
         guard let currentIndex else { return pending }
         if index < currentIndex {
             return StepState(icon: "checkmark.circle.fill",
-                             tint: .green, background: .clear, done: true)
+                             tint: .green, done: true)
         }
         if index == currentIndex {
             return StepState(icon: "arrow.triangle.2.circlepath",
                              tint: .accentColor,
-                             background: Color.accentColor.opacity(0.12),
                              done: false)
         }
         return pending
@@ -376,12 +361,12 @@ struct ProgressSheet: View {
                 }
                 .frame(height: 140)
                 .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .fill(Color(nsColor: .textBackgroundColor))
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(Color(nsColor: .separatorColor).opacity(0.55), lineWidth: 1)
                 )
                 .onChange(of: runner.log) {
                     proxy.scrollTo("logEnd", anchor: .bottom)

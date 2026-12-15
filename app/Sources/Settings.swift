@@ -213,46 +213,13 @@ struct SettingsView: View {
                 .tabItem { Label(L("General"), systemImage: "gearshape") }
                 .tag(Tab.general)
             InstallDefaultsView()
-                .tabItem { Label(L("Install Defaults"), systemImage: "externaldrive.badge.plus") }
+                .tabItem { Label(L("Install Defaults"), systemImage: "externaldrive") }
                 .tag(Tab.install)
             DownloadSourceSettingsView()
                 .tabItem { Label(L("Download Source"), systemImage: "arrow.down.circle") }
                 .tag(Tab.source)
         }
-        .frame(width: 640, height: 580)
-        .background(Color(nsColor: .windowBackgroundColor))
-    }
-}
-
-private struct SettingsPageHeader: View {
-    let icon: String
-    let title: String
-    let subtitle: String
-
-    var body: some View {
-        HStack(spacing: 14) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color.accentColor.opacity(0.13))
-                Image(systemName: icon)
-                    .font(.system(size: 24, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
-            }
-            .frame(width: 48, height: 48)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.title3.weight(.semibold))
-                Text(subtitle)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 22)
-        .padding(.top, 20)
-        .padding(.bottom, 10)
+        .frame(width: 560, height: 480)
     }
 }
 
@@ -261,49 +228,28 @@ struct GeneralSettingsView: View {
     @AppStorage(AppSettings.languageKey) private var language = AppLanguage.system.rawValue
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            SettingsPageHeader(
-                icon: "gearshape",
-                title: L("General"),
-                subtitle: L("Preferences for the drive list and the app language.")
-            )
+        Form {
+            Section {
+                Toggle(L("Show virtual disks"), isOn: $showVirtualDisks)
+            } footer: {
+                Text(L("Include disk images and other virtual drives in the drive list."))
+            }
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    Card {
-                        VStack(spacing: 0) {
-                            OptionRow(L("Show virtual disks"),
-                                      help: L("Include disk images and other virtual drives in the drive list.")) {
-                                Toggle(L("Show virtual disks"), isOn: $showVirtualDisks)
-                                    .labelsHidden()
-                                    .toggleStyle(.switch)
-                            }
-
-                            Divider()
-
-                            OptionRow(L("Language"),
-                                      help: L("Changes take effect after reopening the app.")) {
-                                Picker(L("Language"), selection: $language) {
-                                    ForEach(AppLanguage.allCases) { lang in
-                                        Text(lang.title).tag(lang.rawValue)
-                                    }
-                                }
-                                .labelsHidden()
-                                .frame(width: 150)
-                            }
-                        }
-                    }
-
-                    if language != AppLanguage.system.rawValue {
-                        Callout(icon: "info.circle",
-                                message: L("Reopen the app to switch the interface language."),
-                                tint: .accentColor)
+            Section {
+                Picker(L("Language"), selection: $language) {
+                    ForEach(AppLanguage.allCases) { lang in
+                        Text(lang.title).tag(lang.rawValue)
                     }
                 }
-                .padding(.horizontal, 22)
-                .padding(.bottom, 22)
+            } footer: {
+                if language != AppLanguage.system.rawValue {
+                    Text(L("Reopen the app to switch the interface language."))
+                } else {
+                    Text(L("Changes take effect after reopening the app."))
+                }
             }
         }
+        .formStyle(.grouped)
         .onChange(of: showVirtualDisks) { _, _ in
             NotificationCenter.default.post(name: .appSettingsChanged, object: nil)
         }
@@ -320,217 +266,116 @@ struct InstallDefaultsView: View {
     @AppStorage(AppSettings.defaultReserveMBKey) private var reserveMB = 0
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            SettingsPageHeader(
-                icon: "externaldrive.badge.plus",
-                title: L("Install Defaults"),
-                subtitle: L("Initial values in the Install dialog. You can still change them before installing.")
-            )
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    Card {
-                        VStack(spacing: 0) {
-                            OptionRow(L("Partition style"),
-                                      help: L("MBR boots the widest range of machines. GPT is required for disks larger than 2 TB.")) {
-                                Picker(L("Partition style"), selection: $gpt) {
-                                    Text("MBR").tag(false)
-                                    Text("GPT").tag(true)
-                                }
-                                .labelsHidden()
-                                .pickerStyle(.segmented)
-                                .frame(width: 130)
-                            }
-
-                            Divider()
-
-                            OptionRow(L("Secure Boot"),
-                                      help: L("Keep the shim chain so the drive can boot with Secure Boot enabled.")) {
-                                Toggle(L("Secure Boot"), isOn: $secureBoot)
-                                    .labelsHidden()
-                                    .toggleStyle(.switch)
-                            }
-
-                            Divider()
-
-                            OptionRow(L("Volume label"),
-                                      help: L("Name of the exFAT data partition.")) {
-                                TextField(L("Volume label"), text: $label)
-                                    .labelsHidden()
-                                    .textFieldStyle(.roundedBorder)
-                                    .frame(width: 150)
-                            }
-
-                            Divider()
-
-                            OptionRow(L("Reserved space"),
-                                      help: L("Unpartitioned space left at the end of the disk.")) {
-                                HStack(spacing: 6) {
-                                    TextField("0", value: $reserveMB, format: .number)
-                                        .labelsHidden()
-                                        .textFieldStyle(.roundedBorder)
-                                        .frame(width: 80)
-                                    Text("MB")
-                                        .font(.callout)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                    }
-
-                    Text(L("These values are used for new installs and reinstallations."))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 4)
+        Form {
+            Section {
+                Picker(L("Partition style"), selection: $gpt) {
+                    Text("MBR").tag(false)
+                    Text("GPT").tag(true)
                 }
-                .padding(.horizontal, 22)
-                .padding(.bottom, 22)
+                .pickerStyle(.segmented)
+                Toggle(L("Secure Boot"), isOn: $secureBoot)
+                LabeledContent(L("Volume label")) {
+                    TextField("Ventoy", text: $label)
+                        .labelsHidden()
+                        .frame(width: 160)
+                }
+                LabeledContent(L("Reserved space")) {
+                    HStack(spacing: 6) {
+                        TextField("0", value: $reserveMB, format: .number)
+                            .labelsHidden()
+                            .frame(width: 80)
+                        Text("MB")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            } footer: {
+                Text(L("These values are used for new installs and reinstallations."))
             }
         }
+        .formStyle(.grouped)
     }
 }
 
 struct DownloadSourceSettingsView: View {
     @State private var source = ReleaseSource.current
 
-    private let columns = [
-        GridItem(.flexible(), spacing: 10),
-        GridItem(.flexible(), spacing: 10),
-    ]
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            SettingsPageHeader(
-                icon: "arrow.down.circle",
-                title: L("Download Source"),
-                subtitle: L("Where Ventoy downloads from. Version checks always use the release API.")
-            )
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    LazyVGrid(columns: columns, spacing: 10) {
-                        ForEach(ReleasePreset.all) { preset in
-                            presetCard(preset)
-                        }
-                    }
-
-                    if source.isCustom {
-                        Card {
-                            VStack(alignment: .leading, spacing: 12) {
-                                Text(L("Custom URLs"))
-                                    .font(.headline)
-                                field(
-                                    L("Release API"),
-                                    text: $source.apiURL,
-                                    prompt: ReleasePreset.githubAPI,
-                                    error: source.apiURLError
-                                )
-                                field(
-                                    L("Package URL"),
-                                    text: $source.downloadURL,
-                                    prompt: ReleasePreset.githubDownload,
-                                    error: source.downloadURLError
-                                )
-                                Text("{tag} → v1.1.18     {version} → 1.1.18")
-                                    .font(.caption2.monospaced())
+        Form {
+            Section {
+                ForEach(ReleasePreset.all) { preset in
+                    Button {
+                        source = ReleaseSource.select(preset)
+                    } label: {
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(preset.name)
+                                    .foregroundStyle(.primary)
+                                Text(L(preset.detail))
+                                    .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
-                        }
-                    } else {
-                        Card {
-                            VStack(alignment: .leading, spacing: 4) {
-                                SectionLabel(text: L("Download URL"))
-                                Text(source.downloadURL)
-                                    .font(.caption.monospaced())
-                                    .foregroundStyle(.secondary)
-                                    .textSelection(.enabled)
-                                    .lineLimit(3)
+                            Spacer(minLength: 8)
+                            if source.presetID == preset.id {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(Color.accentColor)
                             }
                         }
+                        .contentShape(Rectangle())
                     }
-
-                    Text(L("Mirror copies are provided by university mirror sites (via MirrorZ). Version lookup still uses the release API; payloads download from the selected source."))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    .buttonStyle(.plain)
                 }
-                .padding(.horizontal, 22)
-                .padding(.bottom, 22)
+            } footer: {
+                Text(L("Mirror copies are provided by university mirror sites (via MirrorZ). Version lookup still uses the release API; payloads download from the selected source."))
+            }
+
+            if source.isCustom {
+                Section {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(L("Release API"))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        TextField("", text: $source.apiURL, prompt: Text(ReleasePreset.githubAPI))
+                            .labelsHidden()
+                        if let error = source.apiURLError {
+                            Text(error)
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(L("Package URL"))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        TextField("", text: $source.downloadURL, prompt: Text(ReleasePreset.githubDownload))
+                            .labelsHidden()
+                        if let error = source.downloadURLError {
+                            Text(error)
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                        }
+                    }
+                    Text("{tag} → v1.1.18     {version} → 1.1.18")
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                } header: {
+                    Text(L("Custom URLs"))
+                }
+            } else {
+                Section {
+                    Text(source.downloadURL)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                } header: {
+                    Text(L("Download URL"))
+                }
             }
         }
+        .formStyle(.grouped)
         .onAppear { source = ReleaseSource.current }
         .onChange(of: source) { _, newValue in
             newValue.save()
-        }
-    }
-
-    private func presetCard(_ preset: ReleasePreset) -> some View {
-        let selected = source.presetID == preset.id
-        return Button {
-            source = ReleaseSource.select(preset)
-        } label: {
-            HStack(spacing: 10) {
-                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(selected
-                                     ? Color.accentColor
-                                     : Color(nsColor: .tertiaryLabelColor))
-
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(preset.name)
-                        .font(.callout.weight(selected ? .semibold : .regular))
-                        .foregroundStyle(.primary)
-                    Text(L(preset.detail))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-
-                Spacer(minLength: 4)
-
-                if preset.id == "custom" {
-                    Image(systemName: "slider.horizontal.3")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .padding(11)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(selected
-                          ? Color.accentColor.opacity(0.10)
-                          : Color(nsColor: .controlBackgroundColor))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(selected
-                                  ? Color.accentColor.opacity(0.55)
-                                  : Color.primary.opacity(0.07),
-                                  lineWidth: selected ? 1.5 : 1)
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func field(
-        _ label: String,
-        text: Binding<String>,
-        prompt: String,
-        error: String?
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
-            TextField(label, text: text, prompt: Text(prompt))
-                .textFieldStyle(.roundedBorder)
-            if let error {
-                Text(error)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-            }
         }
     }
 }

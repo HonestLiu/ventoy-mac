@@ -1,18 +1,14 @@
 import SwiftUI
 
-/// Shared visual language for the app. Keeps spacing, surfaces and small
-/// controls consistent across the main window and the sheets.
+/// Shared surfaces and small controls. Deliberately close to stock macOS:
+/// flat fills, thin separators, standard system type and no decorative chrome.
 enum AppTheme {
-    static let cardRadius: CGFloat = 14
-    static let pagePadding: CGFloat = 26
-    static let cardPadding: CGFloat = 16
-
-    static var cardFill: Color { Color(nsColor: .controlBackgroundColor) }
-    static var cardStroke: Color { Color.primary.opacity(0.07) }
-    static var subtleFill: Color { Color.primary.opacity(0.045) }
+    static let cardRadius: CGFloat = 10
+    static let pagePadding: CGFloat = 24
+    static let cardPadding: CGFloat = 14
 }
 
-/// A rounded surface used for grouped content.
+/// A rounded surface used for grouped content, matching macOS grouped boxes.
 struct Card<Content: View>: View {
     private let padding: CGFloat
     private let content: () -> Content
@@ -28,44 +24,30 @@ struct Card<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous)
-                    .fill(AppTheme.cardFill)
+                    .fill(Color(nsColor: .controlBackgroundColor))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous)
-                    .strokeBorder(AppTheme.cardStroke, lineWidth: 1)
+                    .strokeBorder(Color(nsColor: .separatorColor).opacity(0.55), lineWidth: 1)
             )
     }
 }
 
-/// A small drive badge: rounded gradient tile with a drive symbol and LED.
+/// Drive symbol used in rows and headers.
 struct DriveGlyph: View {
     var size: CGFloat = 40
     var tint: Color = .accentColor
 
     var body: some View {
-        RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-            .fill(
-                LinearGradient(colors: [tint.opacity(0.95), tint.opacity(0.60)],
-                               startPoint: .topLeading,
-                               endPoint: .bottomTrailing)
-            )
-            .overlay {
-                Image(systemName: "externaldrive.fill")
-                    .font(.system(size: size * 0.46, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.95))
-            }
-            .overlay(alignment: .bottomTrailing) {
-                Circle()
-                    .fill(.white.opacity(0.85))
-                    .frame(width: size * 0.10, height: size * 0.10)
-                    .padding(size * 0.15)
-            }
+        Image(systemName: "externaldrive.fill")
+            .font(.system(size: size * 0.62, weight: .regular))
+            .symbolRenderingMode(.hierarchical)
+            .foregroundStyle(tint)
             .frame(width: size, height: size)
-            .shadow(color: tint.opacity(0.25), radius: size * 0.12, y: size * 0.06)
     }
 }
 
-/// Compact state chip, e.g. "Ventoy 1.1.18" or "Update available".
+/// Compact state marker, e.g. "Ventoy 1.1.18" or "Update available".
 struct StatusPill: View {
     let text: String
     let icon: String
@@ -74,19 +56,15 @@ struct StatusPill: View {
     var body: some View {
         HStack(spacing: 4) {
             Image(systemName: icon)
-                .font(.system(size: 10, weight: .bold))
+                .font(.system(size: 11, weight: .medium))
             Text(text)
-                .font(.caption.weight(.semibold))
+                .font(.subheadline)
         }
         .foregroundStyle(tint)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3)
-        .background(Capsule(style: .continuous).fill(tint.opacity(0.13)))
-        .overlay(Capsule(style: .continuous).strokeBorder(tint.opacity(0.22), lineWidth: 1))
     }
 }
 
-/// Tinted information or warning block.
+/// Tinted information or warning row.
 struct Callout: View {
     let icon: String
     var title: String? = nil
@@ -94,32 +72,23 @@ struct Callout: View {
     var tint: Color = .accentColor
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: icon)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(tint)
-                .frame(width: 18)
-            VStack(alignment: .leading, spacing: 3) {
+                .frame(width: 16)
+            VStack(alignment: .leading, spacing: 2) {
                 if let title {
                     Text(title)
                         .font(.callout.weight(.semibold))
                 }
                 Text(message)
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(tint == .red ? .primary : .secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
         }
-        .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(tint.opacity(0.09))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(tint.opacity(0.18), lineWidth: 1)
-        )
     }
 }
 
@@ -139,7 +108,7 @@ struct OptionRow<Control: View>: View {
         HStack(alignment: .center, spacing: 16) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.callout.weight(.medium))
+                    .font(.body)
                 if let help {
                     Text(help)
                         .font(.caption)
@@ -150,18 +119,17 @@ struct OptionRow<Control: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             control()
         }
-        .padding(.vertical, 11)
+        .padding(.vertical, 9)
     }
 }
 
-/// Uppercase, tracked caption used above groups of fields.
+/// Secondary caption used above groups of fields.
 struct SectionLabel: View {
     let text: String
 
     var body: some View {
-        Text(text.uppercased())
-            .font(.system(size: 10, weight: .semibold))
-            .tracking(0.8)
+        Text(text)
+            .font(.subheadline.weight(.semibold))
             .foregroundStyle(.secondary)
     }
 }
@@ -174,16 +142,11 @@ struct SheetHeader: View {
     var tint: Color = .accentColor
 
     var body: some View {
-        HStack(spacing: 14) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(tint.opacity(0.13))
-                Image(systemName: icon)
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(tint)
-            }
-            .frame(width: 48, height: 48)
-
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: icon)
+                .font(.system(size: 18, weight: .regular))
+                .foregroundStyle(tint)
+                .frame(width: 24)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.title3.weight(.semibold))
