@@ -1,4 +1,4 @@
-V2D_VERSION := 0.1.6
+V2D_VERSION := 0.1.7
 SIGN_IDENTITY := Developer ID Application: Left Shift Logical, LLC (KNBPD99JQM)
 BUNDLE_ID := com.leftshift.ventoy
 
