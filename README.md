@@ -1,5 +1,9 @@
 # ventoy-mac
 
+
+> The original project: https://github.com/fcjr/ventoy-mac, this project revision for the individual, added a demand function
+
+
 This is a native macOS port of the official `Ventoy2Disk` ventoy installer cli & gui.
 
 [Ventoy](https://www.ventoy.net) allows you to turn a USB into a multi-iso bootable disk.
